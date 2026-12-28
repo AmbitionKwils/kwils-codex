@@ -106,6 +106,102 @@ final class CaptureStateMachineTests: XCTestCase {
     }
 }
 
+final class CaptureOrientationControllerTests: XCTestCase {
+    func testNormalizesArbitraryAndNonFiniteAnglesToRightAngles() {
+        XCTAssertEqual(CaptureOrientationController.normalizedRightAngle(0), 0)
+        XCTAssertEqual(CaptureOrientationController.normalizedRightAngle(90), 90)
+        XCTAssertEqual(CaptureOrientationController.normalizedRightAngle(180), 180)
+        XCTAssertEqual(CaptureOrientationController.normalizedRightAngle(270), 270)
+        XCTAssertEqual(CaptureOrientationController.normalizedRightAngle(360), 0)
+        XCTAssertEqual(CaptureOrientationController.normalizedRightAngle(-90), 270)
+        XCTAssertEqual(CaptureOrientationController.normalizedRightAngle(450), 90)
+        XCTAssertEqual(CaptureOrientationController.normalizedRightAngle(359.6), 0)
+        XCTAssertEqual(CaptureOrientationController.normalizedRightAngle(.nan), 90)
+        XCTAssertEqual(CaptureOrientationController.normalizedRightAngle(.infinity), 90)
+    }
+
+    func testLandscapeSessionLockKeepsCaptureAngleFrozenAcrossPauseResumeAndUnlocksAfter() {
+        var controller = CaptureOrientationController(liveCaptureAngle: 90, previewAngle: 90, isFrontCamera: false)
+        XCTAssertEqual(controller.orientationStatusLabel, "竖屏")
+        XCTAssertFalse(controller.isLandscapeCapture)
+
+        let landscapeUpdate = controller.updateLiveCaptureAngle(0)
+        XCTAssertTrue(landscapeUpdate.shouldApplyToCaptureOutput)
+        XCTAssertEqual(landscapeUpdate.effectiveCaptureAngle, 0)
+        XCTAssertTrue(controller.isLandscapeCapture)
+        XCTAssertEqual(controller.orientationStatusLabel, "横屏")
+        XCTAssertEqual(controller.controlRotationDegrees, 90)
+        XCTAssertEqual(controller.previewRelativeRotationAngle, 90)
+
+        let lockedAngle = controller.lockForRecordingSession()
+        XCTAssertEqual(lockedAngle, 0)
+        XCTAssertTrue(controller.isCaptureAngleLocked)
+        XCTAssertEqual(controller.orientationStatusLabel, "横屏 · 已锁定")
+
+        // Rotating the device mid-recording or while paused must not mutate the capture output angle.
+        let midRecordingUpdate = controller.updateLiveCaptureAngle(90)
+        XCTAssertFalse(midRecordingUpdate.shouldApplyToCaptureOutput)
+        XCTAssertEqual(midRecordingUpdate.effectiveCaptureAngle, 0)
+        XCTAssertEqual(controller.effectiveCaptureAngle, 0)
+        XCTAssertEqual(controller.previewRelativeRotationAngle, 90)
+        XCTAssertEqual(controller.controlRotationDegrees, 0)
+        XCTAssertEqual(controller.lockForRecordingSession(), 0)
+
+        // After the session finishes, unlocking catches up to the latest live orientation.
+        let unlockUpdate = controller.unlockAfterRecordingSession()
+        XCTAssertFalse(controller.isCaptureAngleLocked)
+        XCTAssertTrue(unlockUpdate.shouldApplyToCaptureOutput)
+        XCTAssertEqual(unlockUpdate.effectiveCaptureAngle, 90)
+        XCTAssertEqual(controller.effectiveCaptureAngle, 90)
+        XCTAssertEqual(controller.orientationStatusLabel, "竖屏")
+    }
+
+    func testUnlockWithoutOrientationDriftAvoidsRedundantOutputUpdate() {
+        var controller = CaptureOrientationController(liveCaptureAngle: 180, previewAngle: 90, isFrontCamera: false)
+        XCTAssertEqual(controller.lockForRecordingSession(), 180)
+        let unlock = controller.unlockAfterRecordingSession()
+        XCTAssertFalse(unlock.shouldApplyToCaptureOutput)
+        XCTAssertEqual(unlock.effectiveCaptureAngle, 180)
+    }
+
+    func testBackFrontAndRotatedPreviewRelativeAnglesMatchSchemeB() {
+        // Back camera, portrait-locked UI (preview = 90)
+        let backLandscapeLeft = CaptureOrientationController(liveCaptureAngle: 0, previewAngle: 90, isFrontCamera: false)
+        XCTAssertEqual(backLandscapeLeft.controlRotationDegrees, 90)
+        XCTAssertEqual(backLandscapeLeft.previewRelativeRotationAngle, 90)
+
+        let backLandscapeRight = CaptureOrientationController(liveCaptureAngle: 180, previewAngle: 90, isFrontCamera: false)
+        XCTAssertEqual(backLandscapeRight.controlRotationDegrees, -90)
+        XCTAssertEqual(backLandscapeRight.previewRelativeRotationAngle, 270)
+
+        let backUpsideDown = CaptureOrientationController(liveCaptureAngle: 270, previewAngle: 90, isFrontCamera: false)
+        XCTAssertEqual(backUpsideDown.controlRotationDegrees, 180)
+        XCTAssertEqual(backUpsideDown.previewRelativeRotationAngle, 180)
+
+        // Front camera, portrait-locked UI (preview = 90): landscapeLeft capture is 180, landscapeRight is 0
+        let frontLandscapeLeft = CaptureOrientationController(liveCaptureAngle: 180, previewAngle: 90, isFrontCamera: true)
+        XCTAssertEqual(frontLandscapeLeft.controlRotationDegrees, 90)
+        XCTAssertEqual(frontLandscapeLeft.previewRelativeRotationAngle, 90)
+
+        let frontLandscapeRight = CaptureOrientationController(liveCaptureAngle: 0, previewAngle: 90, isFrontCamera: true)
+        XCTAssertEqual(frontLandscapeRight.controlRotationDegrees, -90)
+        XCTAssertEqual(frontLandscapeRight.previewRelativeRotationAngle, 270)
+
+        // Rotatable UI (e.g. iPad landscapeLeft where preview matches capture): zero extra UI/overlay rotation
+        let rotatedUI = CaptureOrientationController(liveCaptureAngle: 0, previewAngle: 0, isFrontCamera: false)
+        XCTAssertEqual(rotatedUI.controlRotationDegrees, 0)
+        XCTAssertEqual(rotatedUI.previewRelativeRotationAngle, 0)
+    }
+
+    func testCameraResetUpdatesCameraPositionAndLiveAnglesWhenUnlocked() {
+        var controller = CaptureOrientationController(liveCaptureAngle: 0, previewAngle: 90, isFrontCamera: false)
+        controller.resetForCamera(liveCaptureAngle: 180, previewAngle: 90, isFrontCamera: true)
+        XCTAssertTrue(controller.isFrontCamera)
+        XCTAssertEqual(controller.effectiveCaptureAngle, 180)
+        XCTAssertEqual(controller.controlRotationDegrees, 90)
+    }
+}
+
 final class PreflightServiceTests: XCTestCase {
     func testPermissionAndStorageAreBlockingIssues() {
         let result = CapturePreflightService().evaluate(snapshot(cameraAuthorized: false, availableStorageBytes: 100))

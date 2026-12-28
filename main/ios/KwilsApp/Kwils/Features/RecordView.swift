@@ -168,6 +168,10 @@ final class CaptureEngine: ObservableObject {
         updateVideoOrientation()
     }
 
+    func attachPreviewLayer(_ layer: AVCaptureVideoPreviewLayer?) {
+        recorder.attachPreviewLayer(layer)
+    }
+
     func suspendPreview() {
         recorder.suspendPreview()
     }
@@ -503,6 +507,9 @@ final class RecordViewModel: ObservableObject {
     @Published private(set) var deviceCountSummary = "0 镜头"
     @Published private(set) var freeSpaceSummary = "可用存储 --"
     @Published private(set) var thermalSummary = "温度检测中"
+    @Published private(set) var orientationSummary = "竖屏"
+    @Published private(set) var controlRotationDegrees: Double = 0
+    @Published private(set) var previewOverlayOrientation: PerceptionImageOrientation = .up
     @Published private(set) var latestRecording: Recording?
     @Published private(set) var bannerMessage: String?
     @Published private(set) var perceptionOverlay = PerceptionOverlayState.empty
@@ -839,6 +846,10 @@ final class RecordViewModel: ObservableObject {
         coordinator.permissionService.openSystemSettings()
     }
 
+    func attachPreviewLayer(_ layer: AVCaptureVideoPreviewLayer?) {
+        coordinator.captureEngine.attachPreviewLayer(layer)
+    }
+
     func selectSlot(_ slot: CameraSlot) {
         guard !state.isActiveCapture else {
             presentBanner("录制中不切换镜头，避免文件损坏。")
@@ -990,6 +1001,18 @@ final class RecordViewModel: ObservableObject {
                 self?.formatSummary = label == "--" ? "准备中" : label
             }
             .store(in: &cancellables)
+
+        recorder.$captureOrientationLabel
+            .receive(on: RunLoop.main)
+            .assign(to: &$orientationSummary)
+
+        recorder.$controlRotationDegrees
+            .receive(on: RunLoop.main)
+            .assign(to: &$controlRotationDegrees)
+
+        recorder.$previewOverlayOrientation
+            .receive(on: RunLoop.main)
+            .assign(to: &$previewOverlayOrientation)
 
         coordinator.captureEngine.$interruptionMessage
             .receive(on: RunLoop.main)
@@ -1347,13 +1370,17 @@ struct RecordView: View {
     private var recordSurface: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            CameraPreview(session: viewModel.previewSession)
-                .ignoresSafeArea()
+            CameraPreview(
+                session: viewModel.previewSession,
+                onPreviewLayerReady: viewModel.attachPreviewLayer
+            )
+            .ignoresSafeArea()
 
             overlayGradient
             RecordOverlayInterface(
                 aiTools: viewModel.aiTools,
-                overlay: viewModel.perceptionOverlay
+                overlay: viewModel.perceptionOverlay,
+                overlayOrientation: viewModel.previewOverlayOrientation
             )
             RecordMainLayout(
                 viewModel: viewModel,
@@ -1383,6 +1410,7 @@ struct RecordView: View {
         RecordSettingsSheet(
             stateLabel: viewModel.statusLabelText(),
             formatLabel: viewModel.formatAndFPSLabel(),
+            orientationLabel: viewModel.orientationSummary,
             networkLabel: viewModel.networkSummary,
             batteryLabel: viewModel.batterySummary,
             storageLabel: viewModel.freeSpaceSummary,
@@ -1414,20 +1442,22 @@ struct RecordView: View {
 private struct RecordOverlayInterface: View {
     let aiTools: RecordAIToolState
     let overlay: PerceptionOverlayState
+    let overlayOrientation: PerceptionImageOrientation
 
     var body: some View {
         ZStack {
             if aiTools.courtCalibrationEnabled, let calibration = overlay.calibration {
                 CourtCalibrationOverlay(
                     calibration: calibration,
-                    imageSize: CGSize(width: CGFloat(overlay.imageWidth), height: CGFloat(overlay.imageHeight))
+                    imageSize: CGSize(width: CGFloat(overlay.imageWidth), height: CGFloat(overlay.imageHeight)),
+                    overlayOrientation: overlayOrientation
                 )
             }
             if aiTools.trackingEnabled {
-                PlayerTrackingOverlay(overlay: overlay)
+                PlayerTrackingOverlay(overlay: overlay, overlayOrientation: overlayOrientation)
             }
             if aiTools.playerRecognitionEnabled {
-                PoseOverlayRenderer(overlay: overlay)
+                PoseOverlayRenderer(overlay: overlay, overlayOrientation: overlayOrientation)
             }
         }
         .allowsHitTesting(false)
@@ -1448,12 +1478,14 @@ private struct RecordMainLayout: View {
                 statusTint: viewModel.statusTint(),
                 elapsedSeconds: viewModel.elapsedSeconds,
                 formatLabel: viewModel.formatAndFPSLabel(),
+                orientationLabel: viewModel.orientationSummary,
                 networkLabel: viewModel.networkSummary,
                 batteryLabel: viewModel.batterySummary,
                 deviceLabel: viewModel.deviceCountSummary,
                 storageLabel: viewModel.freeSpaceSummary,
                 thermalLabel: viewModel.thermalSummary,
                 aiLabel: viewModel.aiStatusSummary,
+                controlRotationDegrees: viewModel.controlRotationDegrees,
                 onExit: onExit,
                 onSettings: onSettings
             )
@@ -1476,12 +1508,14 @@ private struct RecordTopBar: View {
     let statusTint: Color
     let elapsedSeconds: Int
     let formatLabel: String
+    let orientationLabel: String
     let networkLabel: String
     let batteryLabel: String
     let deviceLabel: String
     let storageLabel: String
     let thermalLabel: String
     let aiLabel: String
+    let controlRotationDegrees: Double
     let onExit: () -> Void
     let onSettings: () -> Void
 
@@ -1491,6 +1525,8 @@ private struct RecordTopBar: View {
                 Image(systemName: "chevron.left")
                     .font(.system(size: 18, weight: .bold))
                     .foregroundStyle(.white)
+                    .rotationEffect(.degrees(controlRotationDegrees))
+                    .animation(.easeInOut(duration: 0.2), value: controlRotationDegrees)
                     .frame(width: 42, height: 42)
                     .background(Color.black.opacity(0.42), in: Circle())
             }
@@ -1514,6 +1550,7 @@ private struct RecordTopBar: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
                         RecordInfoPill(text: formatLabel)
+                        RecordInfoPill(text: orientationLabel)
                         RecordInfoPill(text: networkLabel)
                         RecordInfoPill(text: batteryLabel)
                         RecordInfoPill(text: deviceLabel)
@@ -1530,6 +1567,8 @@ private struct RecordTopBar: View {
                 Image(systemName: "gearshape.fill")
                     .font(.system(size: 16, weight: .bold))
                     .foregroundStyle(.white)
+                    .rotationEffect(.degrees(controlRotationDegrees))
+                    .animation(.easeInOut(duration: 0.2), value: controlRotationDegrees)
                     .frame(width: 42, height: 42)
                     .background(Color.black.opacity(0.42), in: Circle())
             }
@@ -1551,6 +1590,7 @@ private struct RecordSideToolArea: View {
                         title: "球员追踪",
                         icon: "scope",
                         isEnabled: viewModel.aiTools.trackingEnabled,
+                        controlRotationDegrees: viewModel.controlRotationDegrees,
                         action: viewModel.toggleTracking
                     )
                     .accessibilityIdentifier("kwils.capture.ai.tracking")
@@ -1558,6 +1598,7 @@ private struct RecordSideToolArea: View {
                         title: "AI 骨架",
                         icon: "figure.stand",
                         isEnabled: viewModel.aiTools.playerRecognitionEnabled,
+                        controlRotationDegrees: viewModel.controlRotationDegrees,
                         action: viewModel.togglePlayerRecognition
                     )
                     .accessibilityIdentifier("kwils.capture.ai.pose")
@@ -1565,6 +1606,7 @@ private struct RecordSideToolArea: View {
                         title: "球场校准",
                         icon: "rectangle.inset.filled.and.person.filled",
                         isEnabled: viewModel.aiTools.courtCalibrationEnabled,
+                        controlRotationDegrees: viewModel.controlRotationDegrees,
                         action: viewModel.toggleCourtCalibration
                     )
                     .accessibilityIdentifier("kwils.capture.ai.court")
@@ -1573,6 +1615,7 @@ private struct RecordSideToolArea: View {
                         icon: "point.topleft.down.to.point.bottomright.curvepath",
                         isEnabled: viewModel.aiTools.shuttleTrackingAvailable,
                         isAvailable: viewModel.aiTools.shuttleTrackingAvailable,
+                        controlRotationDegrees: viewModel.controlRotationDegrees,
                         action: viewModel.showShuttleTrackingStatus
                     )
                     .accessibilityIdentifier("kwils.capture.ai.shuttle")
@@ -1580,6 +1623,7 @@ private struct RecordSideToolArea: View {
                         title: "精彩标记",
                         icon: "sparkles",
                         isEnabled: viewModel.aiTools.highlightMarkerEnabled,
+                        controlRotationDegrees: viewModel.controlRotationDegrees,
                         action: viewModel.markHighlight
                     )
                 }
@@ -1633,25 +1677,46 @@ private struct RecordBottomDock: View {
                     .transition(.opacity.combined(with: .scale(scale: 0.96)))
             }
             HStack(alignment: .center, spacing: 20) {
-                RecordControlButton(title: "回放", icon: "play.rectangle.fill", action: onPlayback)
+                RecordControlButton(
+                    title: "回放",
+                    icon: "play.rectangle.fill",
+                    controlRotationDegrees: viewModel.controlRotationDegrees,
+                    action: onPlayback
+                )
                     .accessibilityIdentifier("kwils.capture.playback")
                 if viewModel.state == .saved {
-                    RecordControlButton(title: "创作", icon: "wand.and.stars", action: onOpenReplay)
+                    RecordControlButton(
+                        title: "创作",
+                        icon: "wand.and.stars",
+                        controlRotationDegrees: viewModel.controlRotationDegrees,
+                        action: onOpenReplay
+                    )
                         .accessibilityIdentifier("kwils.capture.open-replay")
                 } else {
-                    RecordControlButton(title: "标记", icon: "sparkles", action: viewModel.markHighlight)
+                    RecordControlButton(
+                        title: "标记",
+                        icon: "sparkles",
+                        controlRotationDegrees: viewModel.controlRotationDegrees,
+                        action: viewModel.markHighlight
+                    )
                         .accessibilityIdentifier("kwils.capture.mark")
                 }
                 RecordButton(viewModel: viewModel)
                 RecordControlButton(
                     title: viewModel.state == .paused ? "继续" : "暂停",
                     icon: viewModel.state == .paused ? "play.fill" : "pause.fill",
+                    controlRotationDegrees: viewModel.controlRotationDegrees,
                     action: viewModel.pauseOrResume
                 )
                 .disabled(!(viewModel.state == .recording || viewModel.state == .paused))
                 .opacity(viewModel.state == .recording || viewModel.state == .paused ? 1 : 0.4)
                 .accessibilityIdentifier("kwils.capture.pause")
-                RecordControlButton(title: "快照", icon: "camera.viewfinder", action: viewModel.captureSnapshot)
+                RecordControlButton(
+                    title: "快照",
+                    icon: "camera.viewfinder",
+                    controlRotationDegrees: viewModel.controlRotationDegrees,
+                    action: viewModel.captureSnapshot
+                )
                     .accessibilityIdentifier("kwils.capture.snapshot")
             }
             .padding(.horizontal, 4)
@@ -1669,6 +1734,7 @@ private struct RecordZoomBar: View {
             minimumZoomFactor: viewModel.minimumZoomFactor,
             maximumZoomFactor: viewModel.maximumZoomFactor,
             isEnabled: viewModel.canAdjustZoom,
+            controlRotationDegrees: viewModel.controlRotationDegrees,
             isExpanded: $isExpanded,
             onChange: viewModel.setZoomFactor
         )
@@ -1680,6 +1746,7 @@ private struct RecordFanZoomControl: View {
     let minimumZoomFactor: CGFloat
     let maximumZoomFactor: CGFloat
     let isEnabled: Bool
+    let controlRotationDegrees: Double
     @Binding var isExpanded: Bool
     let onChange: (CGFloat) -> Void
 
@@ -1726,6 +1793,8 @@ private struct RecordFanZoomControl: View {
                     Text(zoomText(displayedZoom))
                         .font(.system(size: 15, weight: .black, design: .rounded))
                         .foregroundStyle(isExpanded ? Brand.ink : .white)
+                        .rotationEffect(.degrees(controlRotationDegrees))
+                        .animation(.easeInOut(duration: 0.2), value: controlRotationDegrees)
                         .frame(width: 52, height: 52)
                         .background(isExpanded ? Brand.lime : Color.black.opacity(0.58), in: Circle())
                         .overlay {
@@ -2050,6 +2119,7 @@ private struct RecordFailureOverlay: View {
 private struct RecordControlButton: View {
     let title: String
     let icon: String
+    var controlRotationDegrees: Double = 0
     let action: () -> Void
 
     var body: some View {
@@ -2058,6 +2128,8 @@ private struct RecordControlButton: View {
                 Image(systemName: icon)
                     .font(.system(size: 18, weight: .bold))
                     .foregroundStyle(.white)
+                    .rotationEffect(.degrees(controlRotationDegrees))
+                    .animation(.easeInOut(duration: 0.2), value: controlRotationDegrees)
                     .frame(width: 46, height: 46)
                     .background(Color.black.opacity(0.34), in: Circle())
                 Text(title)
@@ -2075,6 +2147,7 @@ private struct RecordSideToolButton: View {
     let icon: String
     let isEnabled: Bool
     var isAvailable = true
+    var controlRotationDegrees: Double = 0
     let action: () -> Void
 
     var body: some View {
@@ -2083,6 +2156,8 @@ private struct RecordSideToolButton: View {
                 Image(systemName: icon)
                     .font(.system(size: 16, weight: .bold))
                     .foregroundStyle(isEnabled ? Brand.ink : .white)
+                    .rotationEffect(.degrees(controlRotationDegrees))
+                    .animation(.easeInOut(duration: 0.2), value: controlRotationDegrees)
                     .frame(width: 48, height: 48)
                     .background(isEnabled ? Brand.lime : Color.black.opacity(0.34), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                 Text(title)
@@ -2127,6 +2202,7 @@ private struct RecordBanner: View {
 private struct RecordSettingsSheet: View {
     let stateLabel: String
     let formatLabel: String
+    let orientationLabel: String
     let networkLabel: String
     let batteryLabel: String
     let storageLabel: String
@@ -2139,6 +2215,7 @@ private struct RecordSettingsSheet: View {
                 Section("当前状态") {
                     settingsRow("录像状态", stateLabel)
                     settingsRow("分辨率", formatLabel)
+                    settingsRow("画面方向", orientationLabel)
                     settingsRow("网络", networkLabel)
                     settingsRow("电量", batteryLabel)
                     settingsRow("存储", storageLabel)
@@ -2195,13 +2272,14 @@ private struct RecordSecondaryCapsuleButtonStyle: ButtonStyle {
 
 private struct PlayerTrackingOverlay: View {
     let overlay: PerceptionOverlayState
+    let overlayOrientation: PerceptionImageOrientation
 
     var body: some View {
         GeometryReader { proxy in
             let transformer = PreviewGeometryTransformer(
                 imageSize: CGSize(width: CGFloat(overlay.imageWidth), height: CGFloat(overlay.imageHeight)),
                 viewSize: proxy.size,
-                orientation: .up,
+                orientation: overlayOrientation,
                 mirrored: false,
                 gravity: .aspectFill
             )
@@ -2219,13 +2297,14 @@ private struct PlayerTrackingOverlay: View {
 
 private struct PoseOverlayRenderer: View {
     let overlay: PerceptionOverlayState
+    let overlayOrientation: PerceptionImageOrientation
 
     var body: some View {
         GeometryReader { proxy in
             let transformer = PreviewGeometryTransformer(
                 imageSize: CGSize(width: CGFloat(overlay.imageWidth), height: CGFloat(overlay.imageHeight)),
                 viewSize: proxy.size,
-                orientation: .up,
+                orientation: overlayOrientation,
                 mirrored: false,
                 gravity: .aspectFill
             )
@@ -2253,13 +2332,14 @@ private struct PoseOverlayRenderer: View {
 private struct CourtCalibrationOverlay: View {
     let calibration: CourtCalibration
     let imageSize: CGSize
+    let overlayOrientation: PerceptionImageOrientation
 
     var body: some View {
         GeometryReader { proxy in
             let preview = PreviewGeometryTransformer(
                 imageSize: imageSize,
                 viewSize: proxy.size,
-                orientation: .up,
+                orientation: overlayOrientation,
                 mirrored: false,
                 gravity: .aspectFill
             )

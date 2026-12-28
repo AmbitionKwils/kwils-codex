@@ -37,6 +37,7 @@ Note: `KwilsTests` and `KwilsUITests` have no `DEVELOPMENT_TEAM` (project.yml se
 | Interruption (call, Siri, other camera app, system pressure) | `AVCaptureSessionWasInterrupted`, audio interruption | `safelyEndInterruptedCapture` → `finishInterruptedRecorder` | Ends and saves the current segment, state `INTERRUPTED`, tap to re-prepare. | CODE, NOT TESTED |
 | Background / lock | `didEnterBackground` | same as interruption (no `UIBackgroundModes`) | Recording is ended on background by design. | CODE, NOT TESTED |
 | Finalize race | system stops the movie output before the user does | `CameraRecorder.stopRecording` + `RecordViewModel.finishInterruptedRecorder` | **Fixed 2026-12-06** (was a P0 candidate): stop now decides by `currentSegmentURL` via `CameraRecorder.stopDisposition`. An in-flight segment is always awaited, because AVFoundation sends exactly one `didFinishRecordingTo` per `startRecording`, even when the OS ended it; `stopRecording()` is only sent if the output is still recording. `finalizeRecording` is guarded against running twice. The interruption path uses `RecordViewModel.interruptedRecorderAction`: recorder `.finalizing`, or `.ready` with a file already delivered, means save in progress instead of failure. | CODE + UT (decision functions, simulated finalize-once), compiled; not executed; device verification D3 still required |
+| Landscape orientation (Scheme B) | hold iPhone landscape while UI stays portrait | `AVCaptureDevice.RotationCoordinator` → `CaptureOrientationController` → `CameraRecorder` / `RecordView` | **Implemented 2026-12-28 (M1 P0)**: replaced dead `UIDevice.current.orientation` lookup with iOS 17 `AVCaptureDevice.RotationCoordinator` KVO (`videoRotationAngleForHorizonLevelPreview` / `Capture`), session-scoped capture angle lock across pause/resume segments (`CaptureOrientationController`), unrotated `AVCaptureVideoDataOutput` + single-pass orientation for AI/snapshots, portrait-locked UI icon rotation, and orientation status pill (`横屏` / `竖屏` / `已锁定`). | CODE + UT (`CaptureOrientationControllerTests`, `RecordPhase5CaptureTests`), not compiled/executed on Linux host; device verification D4 still required |
 | Storage running out mid-recording | disk fills | only preflight checks free space | **GAP**: no in-recording monitoring, `minFreeDiskSpaceLimit` / `maxRecordedDuration` unset, no specific "存储已满" message. The OS ends the file (`AVErrorRecordingSuccessfullyFinishedKey`), which is saved. |
 | Thermal rising mid-recording | thermal notification | summary label only | No action unless the OS interrupts with system pressure (handled as interruption). |
 | Leave page while recording | `kwils.capture.close` | `requestExit` | Blocked with banner until saved. Tab switch triggers `shutdown` → safe end. | CODE |
@@ -56,16 +57,31 @@ Note: `KwilsTests` and `KwilsUITests` have no `DEVELOPMENT_TEAM` (project.yml se
 - Arena → `openArenaRoute(.record(context:))` (already). Today → now `open(.record(context:))` instead of calling `openContextualRecord` directly (`AppShell.swift`). Deep links stay limited to post/venue/match/session.
 - Resolved by Arena (2026-12-06, user-authorised change in `AppShell.open(.record)`): a Today context with `source == .arena` and a `bookingId` previously could not pass venue validation (default `devicePreference = .automatic`, no `captureAccessReference`, nil token). `open(.record)` now calls `arenaCaptureFlow.prepareVenueCaptureRoute()` and continues via `openArenaRoute` (carrying `pendingAccessToken`); without a route it switches to Arena with a notice and never falls back to phone capture silently. Other contexts still use `openContextualRecord`. This was latent: today's booking card button (准备设备) opens Arena and does not start Record with the booking context.
 
-## 6. Landscape recording on iPhone (Phase 4: FAIL)
+## 6. Landscape recording on iPhone (Phase 4: FAIL → M1 P0 Scheme B implemented 2026-12-28, pending macOS build & D4 device verification)
 
-Current: Info.plist allows only portrait on iPhone with `UIRequiresFullScreen`. `CameraRecorder` sets `videoRotationAngle` from `UIDevice.current.orientation`, but nothing calls `beginGeneratingDeviceOrientationNotifications`, so the value is likely `.unknown` → 90° (portrait). Holding the phone sideways probably records a portrait file with sideways content. Needs device confirmation (D4).
+Previous gap: Info.plist allows only portrait on iPhone with `UIRequiresFullScreen`. `CameraRecorder` previously read `UIDevice.current.orientation` without `beginGeneratingDeviceOrientationNotifications()`, never used `AVCaptureDevice.RotationCoordinator`, mutated `AVCaptureVideoDataOutput` connection rotation (causing double-rotation with `PerceptionFrameEncoder`), and did not lock capture orientation across pause/resume segments.
 
-| Option | What changes | Cost / risk |
+Approved decision (`KWILS_MASTER_DIRECTIVE.md` §5.2 & §9 #2): **Option B** (keep iPhone UI portrait-locked, drive capture/preview rotation via iOS 17 `AVCaptureDevice.RotationCoordinator`, rotate icons only, lock capture angle across recording segments).
+
+Implemented in this pass (`feat/record-m1-hardening`, 2026-12-28, Record-only files, no `Info.plist`/`AppShell`/`project.pbxproj` change):
+
+- `Core/Capture/CaptureDomain.swift` (`CaptureOrientationController`): pure `Sendable` state machine normalizing arbitrary/non-finite angles to `{0, 90, 180, 270}`, locking `effectiveCaptureAngle` across an entire recording session (including pause/resume so `mergeSegments` sees one consistent `preferredTransform`), unlocking on finish/cancel/failure to sync latest live angle, computing portrait-locked icon rotation (`controlRotationDegrees`) and preview-to-capture overlay orientation (`previewRelativeRotationAngle`) for back, front, and rotatable iPad layouts.
+- `Features/CaptureService.swift` (`CameraRecorder`, `CameraPreview`): attaches `AVCaptureVideoPreviewLayer`, creates `AVCaptureDevice.RotationCoordinator(device:previewLayer:)` per active device with KVO on `videoRotationAngleForHorizonLevelPreview` and `videoRotationAngleForHorizonLevelCapture`, keeps `AVCaptureVideoDataOutput` at native `0°`/unmirrored (eliminating per-frame pixel-rotation overhead and double-rotation in `PerceptionFrameEncoder`), applies orientation once in `captureSnapshot()` / `captureCalibrationFrame()`, and locks/unlocks capture rotation around recording lifecycle.
+- `Features/RecordView.swift` (`CaptureEngine`, `RecordViewModel`, `RecordView`): wires preview layer callback, passes `previewOverlayOrientation` to `CourtCalibrationOverlay` / `PlayerTrackingOverlay` / `PoseOverlayRenderer`, displays orientation pill (`竖屏`/`横屏`/`已锁定`) in top bar and settings sheet, and rotates compact control icons via `.rotationEffect`.
+- Tests added in `KwilsTests/RecordInfrastructureTests.swift` (`CaptureOrientationControllerTests`) and `KwilsTests/RecordPhase5CaptureTests.swift` (`testSimulatedRecorderLocksLandscapeOrientationAcrossPauseResumeAndUnlocksAfterSave`).
+
+Verification status: **CODE + UT (NOT EXECUTED)**. Developed on Linux host without Xcode/`swiftc`; static lexical/scope/honesty/forbidden-pattern checks passed on Linux, while `xcodebuild test` (macOS) and physical iPhone D4 validation remain required before marking `PASS`.
+
+### M1 Record hardening gap matrix (audited 2026-12-28 against Master Directive §5.2 & §3.2)
+
+| Capability | Status | Evidence / remaining gap |
 |---|---|---|
-| A. Rotate the whole UI | Add landscape to iPhone Info.plist; force other tabs back to portrait via `supportedInterfaceOrientations` / `requestGeometryUpdate`; Record lays out in landscape | Touches protected App entry/shell and every screen's orientation; large layout pass of `RecordView` |
-| **B. Portrait UI, rotating controls + RotationCoordinator (recommended)** | Keep UI locked to portrait like the system Camera app. Use `AVCaptureDevice.RotationCoordinator` (iOS 17) for `videoRotationAngleForHorizonLevelCapture` on the movie/data outputs and `…Preview` for the preview layer. Rotate only icons/labels. Lock the angle when a segment starts (a movie file cannot change orientation mid-file) | Record-only change; no Info.plist/shell change; Vision/perception orientation already reads `connection.videoRotationAngle` |
-
-Reference (design only, Apple sample code license, no code copied): Apple AVCam sample's use of `AVCaptureDevice.RotationCoordinator`. Not implemented in this pass; requires device validation.
+| 横屏方向（方案 B） | 部分有 → **本次 M1 P0 代码已落地（待编译与 D4 真机验收）** | `Info-*.plist:59-64` 锁竖屏；本次已落地 `CaptureDomain.swift:138-288` (`CaptureOrientationController`)、`CaptureService.swift:480-571,1149-1346` (`RotationCoordinator` + 会话锁 + 预览/AI/快照方向一致)、`RecordView.swift:1373-1461,1501-1556,2119-2165,2272-2346` (图标旋转 + 叠加层方向 + 状态显示) 及单测；缺 macOS 编译/单测执行与真机 D4 验证 |
+| 存储不足保护 | 部分有（**GAP**） | 仅有录前 500MB 预检（`CapturePreflightService.swift:35,43`）与系统停录兜底（`CaptureService.swift:1487-1499`）；缺录中周期监测、低存储预警、`minFreeDiskSpaceLimit`、以及安全停录提示“已保存到第 x 局 xx:xx” |
+| 温度降级 / 安全停止 | 部分有（**GAP**） | 录前 `critical` 阻塞/`serious` 提示（`CapturePreflightService.swift:46-47`）、AI 推理降载（`FrameInferenceScheduler.swift:198-204`）、系统压力被动中断（`CaptureInterruptionHandler.swift:106-107`）；`RecordView.swift:1251-1297` 监听温度仅改文案，缺录中 `serious` 降帧率与 `critical` 主动安全停录 |
+| 来电 / 锁屏 / 被杀恢复 | 部分有（**GAP**） | 中断监听（`CaptureInterruptionHandler.swift:26-95`）、finalize 竞态防重（`CaptureService.swift:165-177,623-641,1067-1096`；`RecordView.swift:1145-1222`）、manifest 异常标记（`RecordingSessionManager.swift:91-114`）；但被杀恢复未清理/抢救 `.writing` 分段也未自动合并入库供回放，且 D3/D7 未真机测 |
+| 架机位引导 | 部分有（**GAP**） | 手动 4 点标定与透视变换已有（`CourtCalibration.swift:3-341`、`RecordView.swift:769-825,2332-2490`），`detectCourtOnce()`/`CourtBoxOverlay` 未接入 `RecordView`；缺实时引导框与距离/高度文案、自动吸附、标定后绿色场地线（现为半透明白线）、标定后才开 AI 的门禁 |
+| 羽毛球录像参数 & 无声录制 | 部分有 / 多项没有（**GAP**） | 硬编码 `hd1920x1080` 默认 30fps（`CaptureService.swift:913`），曝光/白平衡锁（`CaptureService.swift:438-477`）未接 `RecordView`；缺默认 1080p60、4K30/1080p120/240 切换、高快门与 50/60Hz 抗频闪、比赛/训练模式切换；且拒绝麦克风仍阻断录像（`CaptureService.swift:306-313,924-929`、`CapturePreflightService.swift:41`、`RecordView.swift:25-27`），尚未落实“允许无声录像并标注” |
 
 ## 7. Device verification checklist (all NOT TESTED)
 
@@ -97,8 +113,8 @@ Run on a physical iPhone, Debug-Staging or Release build, AI flags as stated. Re
 
 ## 9. Open items for the user
 
-1. Verify the finalize-race fix on device (D3).
-2. Microphone-denied policy: allow silent recording or keep blocking.
-3. Landscape: approve option B.
-4. Where professional devices / multi-camera live in the Record tab.
-5. Install an iOS Simulator runtime or provide a development provisioning profile so tests can run.
+1. Verify the finalize-race fix on device (D3) and the Scheme B landscape orientation fix on device (D4: portrait, landscape-left, landscape-right, plus pause/resume merge).
+2. ~~Microphone-denied policy~~ — decided in `KWILS_MASTER_DIRECTIVE.md` §9 #1 (allow silent recording and label "无声"); pending implementation in next M1 batch.
+3. ~~Landscape option~~ — Option B approved (`KWILS_MASTER_DIRECTIVE.md` §9 #2) and implemented on `feat/record-m1-hardening` (2026-12-28); pending macOS `xcodebuild test` and physical iPhone D4 validation.
+4. Where professional devices / multi-camera live in the Record tab (Master Directive §5.2 #7 specifies bottom camera switcher strip).
+5. Install an iOS Simulator runtime or provide a development provisioning profile on Mac so `xcodebuild test` can run (M0 gate).
