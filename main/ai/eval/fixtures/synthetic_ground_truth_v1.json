@@ -1,0 +1,64 @@
+{
+  "schema_version": "kwils-ai-eval-gt-v1",
+  "dataset_id": "synthetic_badminton_eval_v1",
+  "dataset_name": "Kwils 合成样例评测集 v1（非真实球场数据）",
+  "is_synthetic": true,
+  "data_origin": "synthetic_fixture",
+  "license_cleared": false,
+  "real_court_benchmark": false,
+  "warning": "本文件为人工构造的合成样例标注数据，仅用于验证回合切分 F1 与高光 precision@5 评测管线的计算与可复现性，严禁冒充真实球场指标或作为上线依据。",
+  "sessions": [
+    {
+      "session_id": "synthetic_singles_01",
+      "match_type": "singles",
+      "duration_sec": 320.0,
+      "notes": "合成样例：模拟单打对局 10 个回合 + 6 个高光片段（非真实视频）",
+      "rallies": [
+        {"rally_id": 1, "start_time": 10.0, "end_time": 24.0, "strokes": 10, "winner": "A", "reason": "杀球得分"},
+        {"rally_id": 2, "start_time": 38.0, "end_time": 48.0, "strokes": 7, "winner": "B", "reason": "出界"},
+        {"rally_id": 3, "start_time": 62.0, "end_time": 86.0, "strokes": 18, "winner": "A", "reason": "长回合拉吊得分"},
+        {"rally_id": 4, "start_time": 102.0, "end_time": 112.0, "strokes": 6, "winner": "B", "reason": "下网"},
+        {"rally_id": 5, "start_time": 126.0, "end_time": 144.0, "strokes": 13, "winner": "A", "reason": "网前扑杀"},
+        {"rally_id": 6, "start_time": 160.0, "end_time": 170.0, "strokes": 6, "winner": "A", "reason": "发球抢攻"},
+        {"rally_id": 7, "start_time": 184.0, "end_time": 208.0, "strokes": 19, "winner": "B", "reason": "鱼跃救球反击"},
+        {"rally_id": 8, "start_time": 224.0, "end_time": 232.0, "strokes": 5, "winner": "A", "reason": "平抽得分"},
+        {"rally_id": 9, "start_time": 248.0, "end_time": 266.0, "strokes": 12, "winner": "B", "reason": "重杀直线"},
+        {"rally_id": 10, "start_time": 282.0, "end_time": 304.0, "strokes": 16, "winner": "A", "reason": "局点致胜分"}
+      ],
+      "highlights": [
+        {"start_time": 17.0, "end_time": 25.0, "highlight_type": "杀球", "confidence": 1.0, "user_marked": true, "ai_recommended": false},
+        {"start_time": 64.0, "end_time": 87.0, "highlight_type": "长回合", "confidence": 1.0, "user_marked": true, "ai_recommended": false},
+        {"start_time": 135.0, "end_time": 145.0, "highlight_type": "网前", "confidence": 1.0, "user_marked": true, "ai_recommended": false},
+        {"start_time": 196.0, "end_time": 209.0, "highlight_type": "救球", "confidence": 1.0, "user_marked": true, "ai_recommended": false},
+        {"start_time": 256.0, "end_time": 267.0, "highlight_type": "杀球", "confidence": 1.0, "user_marked": true, "ai_recommended": false},
+        {"start_time": 292.0, "end_time": 305.0, "highlight_type": "关键分", "confidence": 1.0, "user_marked": true, "ai_recommended": false}
+      ]
+    },
+    {
+      "session_id": "synthetic_doubles_01",
+      "match_type": "doubles",
+      "duration_sec": 310.0,
+      "notes": "合成样例：模拟双打对局 10 个回合 + 6 个高光片段（非真实视频）",
+      "rallies": [
+        {"rally_id": 1, "start_time": 12.0, "end_time": 24.0, "strokes": 11, "winner": "A", "reason": "后场连杀"},
+        {"rally_id": 2, "start_time": 36.0, "end_time": 50.0, "strokes": 10, "winner": "B", "reason": "封网得分"},
+        {"rally_id": 3, "start_time": 66.0, "end_time": 78.0, "strokes": 9, "winner": "A", "reason": "平抽压制"},
+        {"rally_id": 4, "start_time": 92.0, "end_time": 114.0, "strokes": 21, "winner": "B", "reason": "防反长回合"},
+        {"rally_id": 5, "start_time": 130.0, "end_time": 140.0, "strokes": 7, "winner": "A", "reason": "发接发抢网"},
+        {"rally_id": 6, "start_time": 154.0, "end_time": 168.0, "strokes": 12, "winner": "A", "reason": "网前斗网"},
+        {"rally_id": 7, "start_time": 184.0, "end_time": 202.0, "strokes": 16, "winner": "B", "reason": "连续救杀反杀"},
+        {"rally_id": 8, "start_time": 218.0, "end_time": 228.0, "strokes": 6, "winner": "A", "reason": "偷发后场"},
+        {"rally_id": 9, "start_time": 242.0, "end_time": 264.0, "strokes": 17, "winner": "B", "reason": "跳杀斜线"},
+        {"rally_id": 10, "start_time": 280.0, "end_time": 296.0, "strokes": 14, "winner": "A", "reason": "赛点封网"}
+      ],
+      "highlights": [
+        {"start_time": 16.0, "end_time": 25.0, "highlight_type": "杀球", "confidence": 1.0, "user_marked": true, "ai_recommended": false},
+        {"start_time": 95.0, "end_time": 115.0, "highlight_type": "长回合", "confidence": 1.0, "user_marked": true, "ai_recommended": false},
+        {"start_time": 158.0, "end_time": 169.0, "highlight_type": "网前", "confidence": 1.0, "user_marked": true, "ai_recommended": false},
+        {"start_time": 191.0, "end_time": 203.0, "highlight_type": "救球", "confidence": 1.0, "user_marked": true, "ai_recommended": false},
+        {"start_time": 252.0, "end_time": 265.0, "highlight_type": "杀球", "confidence": 1.0, "user_marked": true, "ai_recommended": false},
+        {"start_time": 286.0, "end_time": 297.0, "highlight_type": "关键分", "confidence": 1.0, "user_marked": true, "ai_recommended": false}
+      ]
+    }
+  ]
+}
