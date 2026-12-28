@@ -1860,20 +1860,6 @@ struct TodayStats: Codable, Hashable, Sendable {
     var highlightCount: Int
     var activeMinutes: Int
 
-    var displayScoreline: String? {
-        if let raw = analysis?.summary.scoreline?.trimmingCharacters(in: .whitespacesAndNewlines),
-           !raw.isEmpty {
-            return raw
-        }
-        if let raw = legacyRecording?.scoreline.trimmingCharacters(in: .whitespacesAndNewlines),
-           !raw.isEmpty,
-           raw != "待复盘",
-           raw != "待补充" {
-            return raw
-        }
-        return nil
-    }
-
     var durationText: String {
         let total = max(0, Int(recordingDuration.rounded()))
         if total >= 3600 {
