@@ -19,7 +19,7 @@ concurrency:
 jobs:
   build-and-test:
     name: Build & Unit Test (iOS Simulator)
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 30
 
     steps:
@@ -30,7 +30,38 @@ jobs:
         id: sim
         run: |
           set -euo pipefail
+          ls -d /Applications/Xcode*.app || true
+          XCODE_26="$(python3 - <<'PY'
+          import glob, plistlib, re, sys
+          matches = []
+          for path in sorted(glob.glob("/Applications/Xcode*.app")):
+              try:
+                  with open(f"{path}/Contents/Info.plist", "rb") as f:
+                      version = str(plistlib.load(f).get("CFBundleShortVersionString", ""))
+              except OSError:
+                  continue
+              m = re.match(r"^(\d+)(?:\.(\d+))?", version)
+              if not m:
+                  continue
+              major = int(m.group(1))
+              minor = int(m.group(2) or 0)
+              if major >= 26:
+                  matches.append((major, minor, path))
+          if matches:
+              matches.sort()
+              print(matches[-1][2])
+          PY
+          )"
+          if [ -n "${XCODE_26}" ]; then
+            echo "Selecting Xcode: ${XCODE_26}"
+            sudo xcode-select -s "${XCODE_26}/Contents/Developer"
+          fi
           xcodebuild -version
+          XCODE_MAJOR="$(xcodebuild -version | head -n 1 | awk '{print $2}' | cut -d. -f1)"
+          if [ "${XCODE_MAJOR}" -lt 26 ]; then
+            echo "::error::Xcode 26+ SDK is required (found Xcode $(xcodebuild -version | head -n 1 | awk '{print $2}'))."
+            exit 1
+          fi
           XCODE_VERSION="$(xcodebuild -version | head -n 1 | tr ' ' '-')"
           echo "xcode_version=${XCODE_VERSION}" >> "$GITHUB_OUTPUT"
 
