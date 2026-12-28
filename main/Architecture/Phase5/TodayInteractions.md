@@ -70,14 +70,25 @@
   - 后端依赖：`GET /community/users/:id`、`GET /community/users/:id/posts?cursor=` 尚不存在（`CommunityBackendRequirements.md` §3）。
   - 状态：未开始。社区在后端就绪前保持只读，不发出该路由。
 
+## 5.1 羽毛球首屏能力审计（2026-12-28）
+
+对照 `KWILS_MASTER_DIRECTIVE.md` §5.1「今日——我今天打球需要的一切」逐项核对 `main/` 真实现状：
+
+| 场景（5.1） | 目标要求 | 现状判定 | 代码证据与缺口 |
+|---|---|---|---|
+| **1. 打球前** | 下一场预约（真实场馆名 + 场地号 + 倒计时）、设备是否就绪、大「开始录这场」按钮 | **部分有** | `NextBestActionEngine.resolve`（`TodayPhase3.swift:113-125`）在开场前 60 分钟内显示预约倒计时与「准备设备」（走 `AppShell.openArenaBookingCapture` 正式签发凭证）；`RecordingReadiness.evaluate`（`ReferenceHomeView.swift:1435-1491`）给出权限、存储与本机/局域网机位就绪判断。**缺口**：① `AppShell.swift:403` 硬编码 `"Arena 场馆"`（R5）；② `TodayUpcomingBooking`（`TodayPhase3.swift:67-72`）无场地号字段；③ 超过 60 分钟的预约不在 Hero 预告，就绪主按钮文案仍为「开始记录」而非「开始录这场」。 |
+| **2. 打球中** | 实时计时卡片、当前比分、已录回合数 | **部分有** | `TodayActiveCapture` + `TimelineView(.periodic(..., by: 1))`（`ReferenceHomeView.swift:165-171`）已实现每秒刷新的 `HH:mm:ss` 实时计时卡片与「返回录制」Hero。**缺口**：`TodayActiveCapture`（`TodayPhase3.swift:62-65`）仅含 `sessionId` 和 `startedAt`，`AppShell.swift:219` 未向今日页同步实时比分与已录回合数。 |
+| **3. 打完后** | 「刚刚这场」显示时长、回合数、比分、高光数；一键看「只看回合」或高光合集 | **部分有** | 「最近一场」卡片（`ReferenceHomeView.swift:298-366`）与 15 分钟内完赛 Hero（`TodayPhase3.swift:140-150`）已显示标题、场地、录制时间、时长（`durationText`）、高光数（`highlightText`）与处理状态。**缺口**：① `ReferenceHomeView.swift:699` 传入 `analyses: []`，且 `TodayLastSession` 未渲染 `SessionAnalysisSummary.rallyCount` 与 `scoreline`，回合数和比分缺失；② 只有单一「进入回放」按钮，缺少直达「只看回合」派生版与高光合集的独立快捷入口。 |
+| **4. 本周** | 本周场次、总回合数、杀球次数、与上周对比 | **没有**（仅当日基础统计） | `todayStatsSection`（`ReferenceHomeView.swift:503-536`）与 `TodayAggregator.todayStats()`（`ReferenceHomeView.swift:1210-1227`）仅按 `isDate(..., inSameDayAs: now)` 统计**今日当天**场次、时长、AI 精彩数与活跃分钟；尚无自然周聚合、总回合数、杀球次数及上周环比。 |
+
 ## 风险与待办
 
-- R1 性能（未验证）：`snapshot` 是计算属性，每次读取都会重算整份快照，包括相机设备查询、磁盘剩余空间和资产排序。`body` 里读取了数十次。
+- R1 性能（待独立 PR 修复）：`snapshot`（`ReferenceHomeView.swift:658`）与 `readiness`（`ReferenceHomeView.swift:654`）均为无缓存计算属性，每次读取都会完整触发 `liveSnapshot` → `deviceStateStore`，同步执行 `AVCaptureDevice` 查询、音视频权限读取、`FileManager.attributesOfFileSystem` 磁盘剩余空间系统调用及资产/任务排序聚合；单次首屏 `body` 渲染求值达 39+ 次（文件内共 54 处引用）。
 - R2 优先级：设备就绪时 Hero 固定是「开始记录」，刚录完、高光、上传失败、处理中只会出现在次级卡片。这是测试冻结的设计，需要产品确认。
-- R3 就绪探测是固定 350ms 延时，并没有等待局域网设备发现完成。
-- R4 `TodayDeviceSummary.id` 每次构造都是新 UUID，列表身份不稳定。
-- R5 预约场馆名硬编码为「Arena 场馆」（`AppShell.todayUpcomingBooking`）。
-- R6 中英文混用：Today Timeline、All Systems Ready、Device Detail、Activity Center。
+- R3 就绪探测固定延时（待独立 PR 修复）：`startReadinessProbeIfNeeded()`（`ReferenceHomeView.swift:875-882`）调用 `discovery.start()` 后仅 `Task.sleep(350ms)` 即置 `readinessProbeFinished = true`；`CaptureSourceDiscovery`（`CaptureSources.swift:149-203`）在 `NWBrowser` 运行期 `scanState` 恒为 `.scanning`，尚无首轮局域网设备发现收敛回调。
+- R4 **已修复（2026-12-28，`feat/today-design-tokens`）**：`TodayDeviceSummary.id` 原为 `UUID = UUID()`，每次 `snapshot` 求值都生成随机 UUID，导致 `ForEach` 行身份每次重绘被销毁重建且相同输入的 `TodaySnapshot` 无法相等。现改为必填稳定 `String`（`ReferenceHomeView.swift:1572-1616`），由 `CameraSource.id`（本机 `AVCaptureDevice.uniqueID` / 远端 Bonjour 端点标识，带空值与重复槽位兜底）、固定占位 ID（`"placeholder-cam-2"` / `"placeholder-no-device"`）或 `DeviceHealth.deviceId`（DEBUG fixture）确定性生成；JSON 仍编码为字符串，与 `TodaySnapshotCache` 既有缓存向后兼容。
+- R5 写死场馆名（跨模块阻塞，待 Arena 契约补齐）：`AppShell.todayUpcomingBooking`（`AppShell.swift:387-405`）将 `venueName` 硬编码为「Arena 场馆」。根因是 `ArenaBooking`（`ReferenceArenaView.swift:2499`）仅含 `venueId` / `courtId` UUID，`ArenaCaptureFlowModel` 未持有已选场馆名，且不能用离线 `ArenaFixtures` mock 伪装真实预约场馆。需 Arena 模块在预约模型或仓储契约中暴露场馆名与场地号后联动修复。
+- R6 中英文混用（待与 UI 测试联动清零）：`ReferenceHomeView.swift` 与 `TodayPhase3.swift` 存在 `Today Timeline`、`All Systems Ready`、`N Issue`、`Device Detail`、`Activity Center`、`Booking`、`Recording Complete`、`AI Highlights Ready`、`Cam 1/2`、Hero 大写英文徽标（`ACTIVE` / `READY` 等）及 `1 次点击进入 Record` 等中英混排。其中 `TodayPhase3.swift:592` `.navigationTitle("Activity Center")` 被 `KwilsReplayUITests.swift:398` 直接断言，需在具备模拟器测试运行的 PR 中与 UI 测试同步改名验收。
 
 ## Dark Mode 评估（只出方案，等确认后再改）
 
@@ -127,3 +138,13 @@
 - 把文字色 `ink` / `textPrimary` 当成填充或 tint 用的地方，深色下会变成浅色块，需要改用固定的 `Brand.graphite`。
   - 分布：ReferenceCommunityView 5 处、CreatorStudioView 3 处、ReferenceProfileView 1 处、ReferenceArenaView 1 处、AuthenticationView 1 处、AppShell 1 处（启动页图标底色，归今日）。
 - 写死的 `.white` 卡片底色要换成 `Brand.surface`，写死的深色文字要换成 `Brand.textPrimary`。
+
+### 进度：第二步（今日模块 + 设计系统语义状态 token）已完成（2026-12-28）
+
+- `Core/Brand.swift` 与 `Features/ReferenceDesignComponents.swift`：
+  - 新增深色媒体前景 `onMedia`、亮色强调块前景 `onAccent`（绑定固定 `Brand.graphite`，避免深色模式下亮绿按钮文字翻白），以及语义状态色 `statusSuccess`（`0x1EAD63`）、`statusWarning`（`0xFFB547`）、`statusCritical`（`0xFF6B5A`）、`statusActiveCapture`（`0xFF5C4D`）、`statusInfo`（`0x2E8BFF`）、`accentGuide`（`0x8A63FF`），浅色模式取值与原硬编码逐一一致。
+  - `ReferenceDesign.surface` 绑定 `Brand.surface`，`ReferenceCard` 背景由 `Color.white` 切为 `ReferenceDesign.surface`（浅色值仍为 `0xFFFFFF`，深色下自动切 `0x1C1C1E`）。
+  - `ReferenceIconButton` 补齐 `minWidth: 44, minHeight: 44` 点击热区。
+- `Features/ReferenceHomeView.swift` 与 `Features/Today/TodayPhase3.swift`：
+  - 今日模块两文件内 `.white`（15 → 0）、`Color(hex:)`（24 → 0，其中 `ReferenceHomeView` 10 处、`TodayPhase3` 14 处）、`.system(size:)`（37 → 0）全部替换为语义 token 与 Dynamic Type 文本样式（`.largeTitle` / `.title2` / `.title3` / `.headline` / `.callout` / `.subheadline` / `.footnote` / `.caption` / `.caption2`）。
+  - 亮绿主操作按钮（「开始记录」「进入回放」「开始第一次录制」）前景改为 `ReferenceDesign.onAccent`，卡片底色改为 `ReferenceDesign.surface`，并补齐「进入回放」（36 → ≥44pt）、「开始第一次录制」（40 → ≥44pt）与 Activity Center「重试」（≥44×44pt）的可点区域。

@@ -22,9 +22,9 @@ enum TodayHeroState: String, Codable, CaseIterable, Hashable, Sendable {
 
     var tone: Color {
         switch self {
-        case .ready, .highlightReady: Color(hex: 0x1EAD63)
-        case .active: Color(hex: 0xFF5C4D)
-        case .degraded, .upcoming, .processing: Color(hex: 0xFFB547)
+        case .ready, .highlightReady: ReferenceDesign.statusSuccess
+        case .active: ReferenceDesign.statusActiveCapture
+        case .degraded, .upcoming, .processing: ReferenceDesign.statusWarning
         }
     }
 
@@ -229,9 +229,9 @@ struct TodayTimelineEvent: Identifiable, Codable, Hashable, Sendable {
 extension TodayTimelineEventKind {
     var tone: Color {
         switch self {
-        case .booking: Color(hex: 0x2E8BFF)
-        case .recordingCompleted: Color(hex: 0x1EAD63)
-        case .highlightsReady: Color(hex: 0xFFB547)
+        case .booking: ReferenceDesign.statusInfo
+        case .recordingCompleted: ReferenceDesign.statusSuccess
+        case .highlightsReady: ReferenceDesign.statusWarning
         }
     }
 }
@@ -244,9 +244,9 @@ enum TodayStatusTone: String, Codable, Hashable, Sendable {
 
     var color: Color {
         switch self {
-        case .success: Color(hex: 0x1EAD63)
-        case .warning: Color(hex: 0xFFB547)
-        case .critical: Color(hex: 0xFF6B5A)
+        case .success: ReferenceDesign.statusSuccess
+        case .warning: ReferenceDesign.statusWarning
+        case .critical: ReferenceDesign.statusCritical
         case .neutral: ReferenceDesign.secondary
         }
     }
@@ -565,11 +565,17 @@ struct ActivityCenterView: View {
 
                         if job.status == .failed, ActivityRetryService.canRetry(job.type) {
                             HStack(spacing: 10) {
-                                Button("重试") { retry(job) }
-                                    .font(.caption.weight(.bold))
-                                    .foregroundStyle(ReferenceDesign.limeDark)
-                                    .disabled(isSettled(job))
-                                    .accessibilityIdentifier("kwils.activity.retry.\(job.id.uuidString.lowercased())")
+                                Button {
+                                    retry(job)
+                                } label: {
+                                    Text("重试")
+                                        .font(.caption.weight(.bold))
+                                        .foregroundStyle(ReferenceDesign.limeDark)
+                                        .frame(minWidth: 44, minHeight: 44, alignment: .leading)
+                                        .contentShape(Rectangle())
+                                }
+                                .disabled(isSettled(job))
+                                .accessibilityIdentifier("kwils.activity.retry.\(job.id.uuidString.lowercased())")
                                 if let outcome = outcomes[job.id] {
                                     Text(outcome.message)
                                         .font(.caption)
@@ -608,10 +614,10 @@ struct ActivityCenterView: View {
 
     private func tone(for status: ProcessingJobStatus) -> Color {
         switch status {
-        case .completed: Color(hex: 0x1EAD63)
-        case .failed: Color(hex: 0xFF6B5A)
+        case .completed: ReferenceDesign.statusSuccess
+        case .failed: ReferenceDesign.statusCritical
         case .cancelled: ReferenceDesign.tertiary
-        case .queued, .preparing, .running: Color(hex: 0x2E8BFF)
+        case .queued, .preparing, .running: ReferenceDesign.statusInfo
         }
     }
 }
@@ -640,10 +646,10 @@ struct TodayDeviceDetailView: View {
             Section("检查结果") {
                 if issueCount == 0 {
                     Label("All Systems Ready", systemImage: "checkmark.circle.fill")
-                        .foregroundStyle(Color(hex: 0x1EAD63))
+                        .foregroundStyle(ReferenceDesign.statusSuccess)
                 } else {
                     Label("\(issueCount) Issue", systemImage: "exclamationmark.triangle.fill")
-                        .foregroundStyle(Color(hex: 0xFF6B5A))
+                        .foregroundStyle(ReferenceDesign.statusCritical)
                 }
             }
         }
