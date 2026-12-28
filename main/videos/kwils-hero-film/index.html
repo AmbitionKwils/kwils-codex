@@ -1,0 +1,556 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1920, height=1080" />
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js"></script>
+    <style>
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        width: 1920px;
+        height: 1080px;
+        overflow: hidden;
+        background: #080a0f;
+        font-family: sans-serif;
+      }
+
+      #root {
+        position: relative;
+        width: 1920px;
+        height: 1080px;
+        overflow: hidden;
+        color: #f6f7f9;
+        background:
+          radial-gradient(circle at 78% 22%, rgba(32, 227, 178, 0.18), transparent 28%),
+          radial-gradient(circle at 8% 12%, rgba(22, 119, 255, 0.18), transparent 30%),
+          linear-gradient(135deg, #080a0f 0%, #111318 52%, #07080c 100%);
+      }
+
+      .noise {
+        position: absolute;
+        inset: 0;
+        opacity: 0.09;
+        background-image:
+          linear-gradient(rgba(255, 255, 255, 0.035) 1px, transparent 1px),
+          linear-gradient(90deg, rgba(255, 255, 255, 0.025) 1px, transparent 1px);
+        background-size: 64px 64px;
+      }
+
+      .ghost-word {
+        position: absolute;
+        left: 320px;
+        top: 330px;
+        color: rgba(255, 255, 255, 0.045);
+        font-size: 300px;
+        font-weight: 800;
+        letter-spacing: -0.06em;
+        line-height: 0.9;
+        pointer-events: none;
+      }
+
+      .court {
+        position: absolute;
+        left: -140px;
+        right: -140px;
+        bottom: -175px;
+        height: 470px;
+        transform: perspective(1050px) rotateX(62deg);
+        transform-origin: bottom center;
+        background:
+          linear-gradient(90deg, transparent 8%, rgba(32, 227, 178, 0.55) 8.25%, transparent 8.55%),
+          linear-gradient(90deg, transparent 23%, rgba(246, 247, 249, 0.32) 23.2%, transparent 23.5%),
+          linear-gradient(90deg, transparent 50%, rgba(246, 247, 249, 0.48) 50.15%, transparent 50.42%),
+          linear-gradient(90deg, transparent 77%, rgba(246, 247, 249, 0.32) 77.2%, transparent 77.5%),
+          linear-gradient(0deg, transparent 18%, rgba(246, 247, 249, 0.32) 18.2%, transparent 18.52%),
+          linear-gradient(0deg, transparent 45%, rgba(32, 227, 178, 0.46) 45.2%, transparent 45.5%),
+          linear-gradient(0deg, transparent 72%, rgba(246, 247, 249, 0.28) 72.2%, transparent 72.5%),
+          rgba(20, 130, 104, 0.12);
+        border: 1px solid rgba(32, 227, 178, 0.22);
+        box-shadow: 0 -22px 80px rgba(32, 227, 178, 0.1);
+      }
+
+      .streak {
+        position: absolute;
+        height: 3px;
+        border-radius: 999px;
+        background: linear-gradient(90deg, transparent, rgba(32, 227, 178, 0.92), transparent);
+        box-shadow: 0 0 28px rgba(32, 227, 178, 0.34);
+        transform: rotate(-18deg);
+      }
+
+      .scene {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        padding: 122px 150px;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        gap: 28px;
+      }
+
+      .scene-1 {
+        max-width: 1080px;
+      }
+
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 18px;
+        color: rgba(246, 247, 249, 0.82);
+        font-size: 28px;
+        font-weight: 700;
+      }
+
+      .mark {
+        width: 58px;
+        height: 58px;
+        display: grid;
+        place-items: center;
+        border-radius: 22px;
+        background: #f6f7f9;
+        color: #080a0f;
+        font-weight: 900;
+        box-shadow: 0 18px 54px rgba(255, 255, 255, 0.12);
+      }
+
+      h1,
+      h2 {
+        max-width: 980px;
+        font-size: 124px;
+        font-weight: 800;
+        letter-spacing: -0.045em;
+        line-height: 0.98;
+      }
+
+      .subcopy {
+        max-width: 780px;
+        color: rgba(246, 247, 249, 0.68);
+        font-size: 34px;
+        font-weight: 500;
+        line-height: 1.42;
+      }
+
+      .pill-row {
+        display: flex;
+        gap: 18px;
+        flex-wrap: wrap;
+        margin-top: 10px;
+      }
+
+      .pill {
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.07);
+        color: rgba(246, 247, 249, 0.76);
+        padding: 16px 24px;
+        font-size: 22px;
+        font-weight: 650;
+      }
+
+      .phone-wrap {
+        position: absolute;
+        right: 205px;
+        top: 128px;
+        width: 432px;
+        height: 820px;
+        border-radius: 58px;
+        padding: 15px;
+        background: linear-gradient(145deg, #1b1f2a, #080a0f);
+        box-shadow:
+          inset 0 0 0 2px rgba(255, 255, 255, 0.18),
+          0 48px 110px rgba(0, 0, 0, 0.48);
+      }
+
+      .phone-wrap::before {
+        content: "";
+        position: absolute;
+        top: 24px;
+        left: 50%;
+        width: 118px;
+        height: 28px;
+        transform: translateX(-50%);
+        border-radius: 999px;
+        background: #050609;
+        z-index: 5;
+      }
+
+      .screen {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        border-radius: 44px;
+        background:
+          linear-gradient(135deg, rgba(22, 119, 255, 0.14), transparent 38%),
+          #0b0f16;
+        padding: 88px 42px 42px;
+      }
+
+      .screen-title {
+        color: rgba(246, 247, 249, 0.5);
+        font-size: 20px;
+        font-weight: 600;
+      }
+
+      .screen h3 {
+        margin-top: 8px;
+        color: #f6f7f9;
+        font-size: 46px;
+        line-height: 1.08;
+      }
+
+      .video-thumb {
+        position: relative;
+        margin-top: 34px;
+        height: 240px;
+        overflow: hidden;
+        border-radius: 32px;
+        background: url("assets/recording.jpg") center / cover;
+      }
+
+      .video-thumb::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background: linear-gradient(0deg, rgba(8, 10, 15, 0.8), rgba(8, 10, 15, 0.1));
+      }
+
+      .scan {
+        position: absolute;
+        top: -30%;
+        bottom: -30%;
+        width: 34%;
+        transform: skewX(-18deg);
+        background: linear-gradient(90deg, transparent, rgba(32, 227, 178, 0.36), transparent);
+        z-index: 4;
+      }
+
+      .progress-card {
+        margin-top: 30px;
+        border-radius: 30px;
+        background: rgba(255, 255, 255, 0.09);
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        padding: 24px;
+      }
+
+      .progress-card .top {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        color: rgba(246, 247, 249, 0.82);
+        font-size: 22px;
+        font-weight: 700;
+      }
+
+      .bar {
+        margin-top: 18px;
+        height: 12px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.12);
+        overflow: hidden;
+      }
+
+      .bar-fill {
+        width: 82%;
+        height: 100%;
+        border-radius: inherit;
+        background: linear-gradient(90deg, #20e3b2, #1677ff, #7c5cff);
+      }
+
+      .scene-2 {
+        justify-content: flex-start;
+        padding-top: 118px;
+      }
+
+      .scene-2 h2 {
+        max-width: 930px;
+      }
+
+      .workflow {
+        margin-top: 60px;
+        display: grid;
+        grid-template-columns: repeat(5, 1fr);
+        gap: 22px;
+        width: 100%;
+      }
+
+      .step {
+        min-height: 300px;
+        border-radius: 34px;
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        background: rgba(255, 255, 255, 0.075);
+        padding: 30px;
+        backdrop-filter: blur(18px);
+      }
+
+      .step-index {
+        color: #20e3b2;
+        font-size: 24px;
+        font-weight: 800;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .step-title {
+        margin-top: 92px;
+        color: #f6f7f9;
+        font-size: 31px;
+        font-weight: 800;
+        line-height: 1.12;
+      }
+
+      .scene-3 {
+        display: grid;
+        grid-template-columns: 1fr 0.9fr;
+        align-items: center;
+        gap: 80px;
+      }
+
+      .community-stack {
+        position: relative;
+        height: 650px;
+      }
+
+      .post {
+        position: absolute;
+        width: 560px;
+        border-radius: 38px;
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        background: rgba(255, 255, 255, 0.08);
+        padding: 24px;
+        backdrop-filter: blur(22px);
+        box-shadow: 0 34px 80px rgba(0, 0, 0, 0.28);
+      }
+
+      .post-1 {
+        left: 80px;
+        top: 28px;
+      }
+
+      .post-2 {
+        left: 20px;
+        top: 240px;
+      }
+
+      .post-3 {
+        left: 150px;
+        top: 425px;
+      }
+
+      .post-media {
+        height: 184px;
+        border-radius: 28px;
+        background: url("assets/highlights.jpg") center / cover;
+      }
+
+      .post h3 {
+        margin-top: 18px;
+        color: #f6f7f9;
+        font-size: 30px;
+      }
+
+      .post p {
+        margin-top: 8px;
+        color: rgba(246, 247, 249, 0.58);
+        font-size: 20px;
+        line-height: 1.35;
+      }
+
+      .final-logo {
+        display: flex;
+        align-items: center;
+        gap: 20px;
+        margin-top: 12px;
+      }
+
+      .cta {
+        display: inline-flex;
+        align-items: center;
+        width: fit-content;
+        margin-top: 20px;
+        border-radius: 999px;
+        background: #20e3b2;
+        color: #080a0f;
+        padding: 20px 30px;
+        font-size: 24px;
+        font-weight: 800;
+      }
+
+      .transition-wipe {
+        position: absolute;
+        inset: 0;
+        z-index: 30;
+        transform: translateX(-110%);
+        background: linear-gradient(90deg, rgba(32, 227, 178, 0), rgba(32, 227, 178, 0.92), rgba(22, 119, 255, 0));
+      }
+    </style>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="main"
+      data-start="0"
+      data-duration="14"
+      data-width="1920"
+      data-height="1080"
+    >
+      <div class="noise" data-layout-ignore></div>
+      <div class="ghost-word" data-layout-ignore>Kwils</div>
+      <div class="court" data-layout-ignore></div>
+      <div class="streak streak-1" style="left: 105px; top: 270px; width: 440px" data-layout-ignore></div>
+      <div class="streak streak-2" style="right: 210px; top: 215px; width: 520px" data-layout-ignore></div>
+      <div class="streak streak-3" style="left: 650px; bottom: 265px; width: 620px" data-layout-ignore></div>
+
+      <section class="scene scene-1" id="scene-1">
+        <div class="brand" id="brand-1">
+          <div class="mark">K</div>
+          <span>Kwils</span>
+        </div>
+        <h1 id="title-1">记录这一场，生成你的高光。</h1>
+        <p class="subcopy" id="copy-1">AI 智能录像、云端保存、自动识别精彩回合，让每一次上场都有被看见的可能。</p>
+        <div class="pill-row" id="pills-1">
+          <span class="pill">AI 高光</span>
+          <span class="pill">云同步</span>
+          <span class="pill">运动社区</span>
+        </div>
+      </section>
+
+      <div class="phone-wrap" id="phone">
+        <div class="screen">
+          <div class="screen-title">AI Highlight</div>
+          <h3>生成高光</h3>
+          <div class="video-thumb">
+            <div class="scan" id="scan" data-layout-allow-overflow></div>
+          </div>
+          <div class="progress-card">
+            <div class="top">
+              <span>AI Processing</span>
+              <span style="color: #20e3b2">86%</span>
+            </div>
+            <div class="bar">
+              <div class="bar-fill" id="bar-fill"></div>
+            </div>
+          </div>
+          <div class="pill-row" style="gap: 12px; margin-top: 26px">
+            <span class="pill" style="font-size: 18px; padding: 13px 18px; color: #080a0f; background: #f6c453">速度感</span>
+            <span class="pill" style="font-size: 18px; padding: 13px 18px">赛事感</span>
+          </div>
+        </div>
+      </div>
+
+      <section class="scene scene-2" id="scene-2">
+        <div class="brand" id="brand-2">
+          <div class="mark">K</div>
+          <span>从录像到高光</span>
+        </div>
+        <h2 id="title-2">长视频，变成可分享的精彩片段。</h2>
+        <div class="workflow" id="workflow">
+          <div class="step">
+            <div class="step-index">01</div>
+            <div class="step-title">录制或导入视频</div>
+          </div>
+          <div class="step">
+            <div class="step-index">02</div>
+            <div class="step-title">上传云空间</div>
+          </div>
+          <div class="step">
+            <div class="step-index">03</div>
+            <div class="step-title">AI 识别精彩片段</div>
+          </div>
+          <div class="step">
+            <div class="step-index">04</div>
+            <div class="step-title">生成高光短片</div>
+          </div>
+          <div class="step">
+            <div class="step-index">05</div>
+            <div class="step-title">发布或分享给球友</div>
+          </div>
+        </div>
+      </section>
+
+      <section class="scene scene-3" id="scene-3">
+        <div>
+          <div class="final-logo" id="final-logo">
+            <div class="mark">K</div>
+            <span style="font-size: 38px; font-weight: 800">Kwils</span>
+          </div>
+          <h2 id="title-3">高光不只是保存，也可以被看见。</h2>
+          <p class="subcopy" id="copy-3">小程序完成真实使用，官网负责品牌、信任和合作。面向球友、球馆、赛事与社群。</p>
+          <div class="cta" id="cta">体验小程序</div>
+        </div>
+        <div class="community-stack" id="community-stack">
+          <article class="post post-1">
+            <div class="post-media"></div>
+            <h3>Match Point Rally</h3>
+            <p>AI 已识别 8 个精彩回合。</p>
+          </article>
+          <article class="post post-2">
+            <h3>球友约球</h3>
+            <p>周六 19:30 中高级双打训练局。</p>
+          </article>
+          <article class="post post-3">
+            <h3>球馆活动</h3>
+            <p>赛事录像、高光内容和社群传播。</p>
+          </article>
+        </div>
+      </section>
+
+      <div class="transition-wipe" id="wipe"></div>
+    </div>
+
+    <script>
+      window.__timelines = window.__timelines || {};
+      const tl = gsap.timeline({ paused: true });
+
+      tl.set("#scene-2", { opacity: 0 }, 0);
+      tl.set("#scene-3", { opacity: 0 }, 0);
+
+      tl.from("#brand-1", { y: 34, opacity: 0, scale: 0.96, duration: 0.55, ease: "power3.out" }, 0.18);
+      tl.from("#title-1", { y: 72, opacity: 0, duration: 0.76, ease: "expo.out" }, 0.36);
+      tl.from("#copy-1", { x: -36, opacity: 0, duration: 0.58, ease: "power2.out" }, 0.78);
+      tl.from("#pills-1 .pill", { y: 26, opacity: 0, scale: 0.92, duration: 0.45, stagger: 0.08, ease: "back.out(1.7)" }, 1.08);
+      tl.from("#phone", { x: 130, y: 24, opacity: 0, scale: 0.88, rotation: 3, duration: 0.82, ease: "expo.out" }, 0.54);
+      tl.from(".court", { y: 150, opacity: 0, duration: 0.8, ease: "power3.out" }, 0.3);
+      tl.from(".streak", { x: -140, opacity: 0, scaleX: 0.2, duration: 0.7, stagger: 0.12, ease: "power4.out" }, 0.76);
+      tl.fromTo("#scan", { left: "-38%" }, { left: "112%", duration: 2.8, ease: "power1.inOut" }, 1.5);
+      tl.from("#bar-fill", { width: "12%", duration: 1.1, ease: "power2.out" }, 1.75);
+
+      tl.to("#wipe", { x: "220%", duration: 0.72, ease: "power3.inOut" }, 4.45);
+      tl.set("#scene-1", { opacity: 0 }, 4.82);
+      tl.set("#scene-2", { opacity: 1 }, 4.82);
+      tl.set("#phone", { opacity: 0 }, 4.82);
+      tl.set("#wipe", { x: "-110%" }, 5.2);
+
+      tl.from("#brand-2", { x: -54, opacity: 0, duration: 0.5, ease: "power3.out" }, 5.0);
+      tl.from("#title-2", { y: 54, opacity: 0, scale: 0.97, duration: 0.72, ease: "expo.out" }, 5.18);
+      tl.from(".step", { y: 64, opacity: 0, rotation: -1.6, duration: 0.58, stagger: 0.12, ease: "back.out(1.45)" }, 5.72);
+
+      tl.to("#wipe", { x: "220%", duration: 0.72, ease: "power3.inOut" }, 9.0);
+      tl.set("#scene-2", { opacity: 0 }, 9.36);
+      tl.set("#scene-3", { opacity: 1 }, 9.36);
+      tl.set("#wipe", { x: "-110%" }, 9.78);
+
+      tl.from("#final-logo", { y: 32, opacity: 0, scale: 0.95, duration: 0.52, ease: "power2.out" }, 9.58);
+      tl.from("#title-3", { y: 62, opacity: 0, duration: 0.74, ease: "expo.out" }, 9.84);
+      tl.from("#copy-3", { x: -42, opacity: 0, duration: 0.54, ease: "power2.out" }, 10.24);
+      tl.from("#cta", { y: 32, opacity: 0, scale: 0.9, duration: 0.5, ease: "back.out(1.8)" }, 10.55);
+      tl.from(".post", { x: 90, y: 40, opacity: 0, scale: 0.92, duration: 0.58, stagger: 0.16, ease: "power3.out" }, 10.0);
+      tl.to(["#scene-3", ".court", ".streak", ".ghost-word"], { opacity: 0, duration: 0.55, ease: "power2.in" }, 13.34);
+
+      tl.to(".ghost-word", { x: 42, duration: 13.2, ease: "none" }, 0.2);
+      tl.to(".court", { y: -16, duration: 2.6, repeat: 4, yoyo: true, ease: "sine.inOut" }, 1.2);
+      tl.to(".streak-1", { x: 90, duration: 2.2, repeat: 5, yoyo: true, ease: "sine.inOut" }, 0.6);
+      tl.to(".streak-2", { x: -72, duration: 2.6, repeat: 5, yoyo: true, ease: "sine.inOut" }, 0.3);
+      tl.to(".streak-3", { x: 58, duration: 2.4, repeat: 5, yoyo: true, ease: "sine.inOut" }, 0.5);
+
+      window.__timelines["main"] = tl;
+    </script>
+  </body>
+</html>

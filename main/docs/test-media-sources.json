@@ -1,0 +1,14 @@
+{
+  "note": "The website uses a selective mix of authorized athlete/event photos and Kwils product visuals. Real photos are used only when they match the section title.",
+  "currentSourceCategories": [
+    "https://commons.wikimedia.org/wiki/Category:Yonex_All_England_Open_Badminton_Championships_2026",
+    "https://commons.wikimedia.org/wiki/Category:Shi_Yuqi",
+    "https://commons.wikimedia.org/wiki/Category:Huang_Dongping",
+    "https://commons.wikimedia.org/wiki/Category:Wang_Zhiyi",
+    "https://commons.wikimedia.org/wiki/Category:Chen_Yufei"
+  ],
+  "usagePolicy": "Use only where Kwils has confirmed website-publication rights. Do not imply athlete, event, association, or brand endorsement.",
+  "mediaMap": "See lib/media.ts. Fresh external athlete/event images are mirrored under public/media/star-culture for stable delivery in China. Each real image is used once.",
+  "productVisuals": "Replay, recording, cloud, community, campus, gear, hardware, app, and partner scenes are rendered by components/ProductVisual.tsx.",
+  "appScreens": "Generated test screenshots were removed from the public website. PhoneMockup.tsx now renders Kwils code-native UI."
+}

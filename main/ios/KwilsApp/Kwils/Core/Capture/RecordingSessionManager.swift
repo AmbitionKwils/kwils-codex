@@ -1,0 +1,353 @@
+import CryptoKit
+import Foundation
+
+enum RecordSessionStatus: String, Codable, Sendable {
+    case preparing
+    case recording
+    case paused
+    case finishing
+    case saved
+    case interrupted
+    case failed
+}
+
+enum RecordSegmentStatus: String, Codable, Sendable {
+    case writing
+    case complete
+    case failed
+}
+
+enum RecordLocalState: String, Codable, Sendable {
+    case pending
+    case available
+    case failed
+}
+
+enum RecordPipelineState: String, Codable, Sendable {
+    case notRequested
+    case pending
+    case complete
+    case failed
+}
+
+struct RecordingSegmentManifest: Identifiable, Codable, Equatable, Sendable {
+    let id: UUID
+    let sessionId: UUID
+    let cameraId: String
+    let sequence: Int
+    let startTime: Date
+    var duration: TimeInterval
+    let fileURL: URL
+    var fileSize: Int64
+    var checksum: String?
+    var status: RecordSegmentStatus
+}
+
+struct RecordingSessionManifest: Identifiable, Codable, Equatable, Sendable {
+    let id: UUID
+    let createdAt: Date
+    var startedAt: Date?
+    var endedAt: Date?
+    var sportType: String
+    var mode: String
+    var venueId: String?
+    var courtId: String?
+    var matchId: String?
+    var bookingId: String?
+    var captureReservationId: String?
+    var captureSource: String?
+    var status: RecordSessionStatus
+    var duration: TimeInterval
+    var primaryCameraId: String
+    var cameraIds: [String]
+    var segments: [RecordingSegmentManifest]
+    var highlights: [Int]
+    var localState: RecordLocalState
+    var uploadState: RecordPipelineState
+    var aiState: RecordPipelineState
+    var playbackURL: URL?
+}
+
+actor RecordingSessionManager {
+    enum SessionError: Error {
+        case noActiveSession
+        case activeSessionExists
+        case missingSegment(URL)
+        case invalidPlaybackFile(URL)
+    }
+
+    private let fileManager: FileManager
+    private let rootURL: URL
+    private let now: @Sendable () -> Date
+    private var activeSession: RecordingSessionManifest?
+
+    init(
+        rootURL: URL? = nil,
+        fileManager: FileManager = .default,
+        now: @escaping @Sendable () -> Date = { Date() }
+    ) {
+        self.fileManager = fileManager
+        self.rootURL = rootURL ?? Self.defaultRootURL(fileManager: fileManager)
+        self.now = now
+    }
+
+    func recoverInterruptedSessions() throws -> [RecordingSessionManifest] {
+        try fileManager.createDirectory(at: rootURL, withIntermediateDirectories: true)
+        let directories = try fileManager.contentsOfDirectory(
+            at: rootURL,
+            includingPropertiesForKeys: [.isDirectoryKey],
+            options: [.skipsHiddenFiles]
+        )
+        var recovered: [RecordingSessionManifest] = []
+        for directory in directories {
+            let manifestURL = directory.appendingPathComponent("manifest.json")
+            guard var manifest = try? readManifest(at: manifestURL) else { continue }
+            guard manifest.status == .recording || manifest.status == .finishing || manifest.status == .paused else {
+                continue
+            }
+            manifest.status = .interrupted
+            manifest.endedAt = now()
+            manifest.localState = manifest.segments.contains(where: { $0.status == .complete }) ? .available : .failed
+            try writeManifest(manifest)
+            recovered.append(manifest)
+        }
+        return recovered
+    }
+
+    func createSession(
+        primaryCameraId: String,
+        cameraIds: [String],
+        sportType: String = "badminton",
+        mode: String = "record",
+        venueId: String? = nil,
+        courtId: String? = nil,
+        matchId: String? = nil,
+        bookingId: String? = nil,
+        captureReservationId: String? = nil,
+        captureSource: String? = nil
+    ) throws -> RecordingSessionManifest {
+        guard activeSession == nil else { throw SessionError.activeSessionExists }
+        let date = now()
+        let session = RecordingSessionManifest(
+            id: UUID(),
+            createdAt: date,
+            startedAt: date,
+            endedAt: nil,
+            sportType: sportType,
+            mode: mode,
+            venueId: venueId,
+            courtId: courtId,
+            matchId: matchId,
+            bookingId: bookingId,
+            captureReservationId: captureReservationId,
+            captureSource: captureSource,
+            status: .recording,
+            duration: 0,
+            primaryCameraId: primaryCameraId,
+            cameraIds: Array(Set(cameraIds + [primaryCameraId])).sorted(),
+            segments: [],
+            highlights: [],
+            localState: .pending,
+            uploadState: .notRequested,
+            aiState: .notRequested,
+            playbackURL: nil
+        )
+        try createDirectories(for: session.id)
+        try writeManifest(session)
+        activeSession = session
+        return session
+    }
+
+    func reserveNextSegment(cameraId: String) throws -> URL {
+        guard var session = activeSession else { throw SessionError.noActiveSession }
+        let sequence = session.segments.filter { $0.cameraId == cameraId }.count + 1
+        let cameraDirectory = cameraDirectoryURL(session: session, cameraID: cameraId)
+        try fileManager.createDirectory(at: cameraDirectory, withIntermediateDirectories: true)
+        let url = cameraDirectory.appendingPathComponent(String(format: "segment-%04d.mov", sequence))
+        let segment = RecordingSegmentManifest(
+            id: UUID(),
+            sessionId: session.id,
+            cameraId: cameraId,
+            sequence: sequence,
+            startTime: now(),
+            duration: 0,
+            fileURL: url,
+            fileSize: 0,
+            checksum: nil,
+            status: .writing
+        )
+        session.status = .recording
+        session.segments.append(segment)
+        try writeManifest(session)
+        activeSession = session
+        return url
+    }
+
+    func completeSegment(at url: URL, duration: TimeInterval, succeeded: Bool) throws {
+        guard var session = activeSession else { throw SessionError.noActiveSession }
+        guard let index = session.segments.firstIndex(where: { $0.fileURL == url }) else {
+            throw SessionError.missingSegment(url)
+        }
+        let exists = fileManager.fileExists(atPath: url.path)
+        let successful = succeeded && exists
+        let attributes = successful ? try fileManager.attributesOfItem(atPath: url.path) : [:]
+        session.segments[index].duration = max(0, duration)
+        session.segments[index].fileSize = (attributes[.size] as? NSNumber)?.int64Value ?? 0
+        session.segments[index].checksum = successful ? try checksum(for: url) : nil
+        session.segments[index].status = successful ? .complete : .failed
+        session.localState = session.segments.contains(where: { $0.status == .complete }) ? .available : .failed
+        try writeManifest(session)
+        activeSession = session
+    }
+
+    func markPaused() throws {
+        try updateActiveStatus(.paused)
+    }
+
+    func markFinishing() throws {
+        guard activeSession?.status != .interrupted else { return }
+        try updateActiveStatus(.finishing)
+    }
+
+    func exportURL() throws -> URL {
+        guard let session = activeSession else { throw SessionError.noActiveSession }
+        return sessionDirectoryURL(session.id)
+            .appendingPathComponent("exports", isDirectory: true)
+            .appendingPathComponent("primary.mov")
+    }
+
+    func markSaved(playbackURL: URL, duration: TimeInterval, highlights: [Int]) throws -> RecordingSessionManifest {
+        guard var session = activeSession else { throw SessionError.noActiveSession }
+        guard
+            fileManager.fileExists(atPath: playbackURL.path),
+            let size = try fileManager.attributesOfItem(atPath: playbackURL.path)[.size] as? NSNumber,
+            size.int64Value > 0
+        else {
+            throw SessionError.invalidPlaybackFile(playbackURL)
+        }
+        if session.status != .interrupted {
+            session.status = .saved
+        }
+        session.endedAt = now()
+        session.duration = max(0, duration)
+        session.highlights = highlights
+        session.localState = .available
+        session.playbackURL = playbackURL
+        try writeManifest(session)
+        activeSession = nil
+        return session
+    }
+
+    func markInterrupted() throws {
+        guard var session = activeSession else { return }
+        session.status = .interrupted
+        session.endedAt = now()
+        session.localState = session.segments.contains(where: { $0.status == .complete }) ? .available : .failed
+        try writeManifest(session)
+        activeSession = nil
+    }
+
+    func noteInterruption() throws {
+        guard var session = activeSession else { return }
+        session.status = .interrupted
+        session.endedAt = now()
+        session.localState = session.segments.contains(where: { $0.status == .complete }) ? .available : .pending
+        try writeManifest(session)
+        activeSession = session
+    }
+
+    func hasActiveSession() -> Bool {
+        activeSession != nil
+    }
+
+    func currentSession() -> RecordingSessionManifest? {
+        activeSession
+    }
+
+    func loadManifest(sessionID: UUID) throws -> RecordingSessionManifest {
+        try readManifest(at: sessionDirectoryURL(sessionID).appendingPathComponent("manifest.json"))
+    }
+
+    @discardableResult
+    func writeAnalysisData(_ data: Data, sessionID: UUID) throws -> URL {
+        let directory = sessionDirectoryURL(sessionID).appendingPathComponent("metadata", isDirectory: true)
+        try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
+        let url = directory.appendingPathComponent("analysis.json")
+        try data.write(to: url, options: .atomic)
+        return url
+    }
+
+    func analysisURL(sessionID: UUID) -> URL {
+        sessionDirectoryURL(sessionID)
+            .appendingPathComponent("metadata", isDirectory: true)
+            .appendingPathComponent("analysis.json")
+    }
+
+    private func updateActiveStatus(_ status: RecordSessionStatus) throws {
+        guard var session = activeSession else { throw SessionError.noActiveSession }
+        session.status = status
+        try writeManifest(session)
+        activeSession = session
+    }
+
+    private func createDirectories(for sessionID: UUID) throws {
+        let sessionURL = sessionDirectoryURL(sessionID)
+        try fileManager.createDirectory(at: sessionURL, withIntermediateDirectories: true)
+        for name in ["thumbnails", "metadata", "exports"] {
+            try fileManager.createDirectory(
+                at: sessionURL.appendingPathComponent(name, isDirectory: true),
+                withIntermediateDirectories: true
+            )
+        }
+    }
+
+    private func writeManifest(_ manifest: RecordingSessionManifest) throws {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        let data = try encoder.encode(manifest)
+        let url = sessionDirectoryURL(manifest.id).appendingPathComponent("manifest.json")
+        try data.write(to: url, options: .atomic)
+    }
+
+    private func readManifest(at url: URL) throws -> RecordingSessionManifest {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return try decoder.decode(RecordingSessionManifest.self, from: Data(contentsOf: url))
+    }
+
+    private func checksum(for url: URL) throws -> String {
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        var hasher = SHA256()
+        while true {
+            let data = try handle.read(upToCount: 1024 * 1024) ?? Data()
+            if data.isEmpty { break }
+            hasher.update(data: data)
+        }
+        let digest = hasher.finalize()
+        return digest.map { String(format: "%02x", $0) }.joined()
+    }
+
+    private func sessionDirectoryURL(_ id: UUID) -> URL {
+        rootURL.appendingPathComponent(id.uuidString, isDirectory: true)
+    }
+
+    private func cameraDirectoryURL(session: RecordingSessionManifest, cameraID: String) -> URL {
+        let sanitized = cameraID.replacingOccurrences(of: "[^A-Za-z0-9_-]", with: "-", options: .regularExpression)
+        let name = cameraID == session.primaryCameraId ? "camera-primary" : "camera-\(sanitized)"
+        return sessionDirectoryURL(session.id).appendingPathComponent(name, isDirectory: true)
+    }
+
+    private static func defaultRootURL(fileManager: FileManager) -> URL {
+        let support = (try? fileManager.url(
+            for: .applicationSupportDirectory,
+            in: .userDomainMask,
+            appropriateFor: nil,
+            create: true
+        )) ?? fileManager.temporaryDirectory
+        return support
+            .appendingPathComponent("Kwils", isDirectory: true)
+            .appendingPathComponent("Sessions", isDirectory: true)
+    }
+}

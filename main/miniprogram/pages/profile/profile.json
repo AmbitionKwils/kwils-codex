@@ -1,0 +1,10 @@
+{
+  "navigationBarTitleText": "我的 Kwils",
+  "usingComponents": {
+    "section-title": "/components/section-title/section-title",
+    "video-card": "/components/video-card/video-card",
+    "post-card": "/components/post-card/post-card",
+    "gear-card": "/components/gear-card/gear-card",
+    "empty-state": "/components/empty-state/empty-state"
+  }
+}

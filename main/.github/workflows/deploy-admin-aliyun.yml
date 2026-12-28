@@ -1,0 +1,28 @@
+name: Deploy Kwils Admin to Aliyun ECS
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "apps/admin/**"
+      - "packages/**"
+      - "deploy/aliyun/**"
+      - ".github/workflows/deploy-admin-aliyun.yml"
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy over SSH
+        uses: appleboy/ssh-action@v1.2.2
+        with:
+          host: ${{ secrets.ALIYUN_HOST }}
+          username: ${{ secrets.ALIYUN_USER }}
+          key: ${{ secrets.ALIYUN_SSH_KEY }}
+          port: ${{ secrets.ALIYUN_PORT || 22 }}
+          script_stop: true
+          script: |
+            export APP_DIR="${{ secrets.ALIYUN_APP_DIR || '/var/www/kwils' }}"
+            bash "$APP_DIR/deploy/aliyun/deploy-admin.sh"

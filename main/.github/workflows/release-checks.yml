@@ -1,0 +1,83 @@
+# Kwils 发布前检查(无部署、无 secrets)。
+# 跑:opening/beta-gate 保护守卫、server 与 admin 的 typecheck/test/build,
+# 以及 Admin 浏览器 smoke(fallback + configured/live-local)。
+# 故意不连生产 env / OSS / SSE / 真实云,不部署 —— 通过≠发布门禁 READY。
+name: Release Checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  release-checks:
+    runs-on: ubuntu-latest
+    # 不引用任何 secrets;此 workflow 仅做检查,绝不部署。
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            apps/admin/package-lock.json
+            server/package-lock.json
+
+      - name: Install root deps (for opening/beta-gate guards)
+        run: npm ci
+
+      - name: Install server deps
+        working-directory: server
+        run: npm ci
+
+      - name: Install admin deps
+        working-directory: apps/admin
+        run: npm ci
+
+      # Admin 浏览器 smoke 需要 Chromium;用与本地一致的解耦脚本安装,并补 OS 依赖。
+      - name: Install Chromium for browser smoke
+        working-directory: apps/admin
+        run: |
+          npx playwright install-deps chromium
+          npm run browser-smoke:install
+
+      - name: Opening + beta gate guards
+        run: |
+          npm run verify:opening
+          npm run verify:gate
+
+      - name: Server typecheck / test / build
+        working-directory: server
+        run: |
+          npm run typecheck
+          npm test
+          npm run build
+
+      - name: Admin typecheck / test / build
+        working-directory: apps/admin
+        run: |
+          npm run typecheck
+          npm test
+          npm run build
+
+      # 后端 env 故意不配置 → 验证未配置 fallback 页面诚实降级。
+      - name: Admin browser smoke (fallback)
+        working-directory: apps/admin
+        run: npm run browser-smoke
+
+      # 起本地 Node(临时 SQLite + 测试专用 fake 令牌,不连真实云/OSS)→ 验证 live-local 路径。
+      - name: Admin browser smoke (live-local)
+        working-directory: apps/admin
+        run: npm run browser-smoke:live-local

@@ -1,0 +1,33 @@
+# Kwils MCP example configuration for Codex.
+# This file is a template only. Do not paste secrets here.
+# Review each server, install only trusted packages, and copy approved entries to ~/.codex/config.toml manually.
+
+[mcp_servers.context7]
+command = "npx"
+args = ["-y", "@upstash/context7-mcp"]
+# Optional if your Context7 plan requires it:
+# args = ["-y", "@upstash/context7-mcp", "--api-key", "${CONTEXT7_API_KEY}"]
+
+[mcp_servers.playwright]
+command = "npx"
+args = ["@playwright/mcp@latest"]
+
+# GitHub MCP should be enabled only after choosing an approved auth method.
+# Prefer GitHub's official MCP server or Docker MCP Toolkit's GitHub official profile.
+# Never write a GitHub token into this file.
+# [mcp_servers.github]
+# command = "docker"
+# args = ["mcp", "gateway", "run", "--server", "catalog://mcp/docker-mcp-catalog/github-official"]
+
+# Figma remote MCP endpoint is hosted by Figma.
+# Codex transport support can vary by version; use the Codex UI or current config syntax for remote/SSE servers.
+# Do not use third-party Figma MCP packages unless explicitly approved.
+# [mcp_servers.figma]
+# url = "https://mcp.figma.com/mcp"
+
+# Database/Docker MCP is intentionally disabled for now.
+# Enable only after a backend phase begins and after confirming read-only permissions.
+# [mcp_servers.docker_mcp]
+# command = "docker"
+# args = ["mcp", "gateway", "run"]
+

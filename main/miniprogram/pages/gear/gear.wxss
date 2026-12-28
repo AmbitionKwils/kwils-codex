@@ -1,0 +1,137 @@
+.gear-page {
+  padding-bottom: 96rpx;
+}
+
+.gear-hero {
+  padding: 34rpx 0 24rpx;
+}
+
+.gear-hero__title {
+  color: #F5F5F7;
+  font-size: 54rpx;
+  font-weight: 820;
+  line-height: 1.05;
+}
+
+.gear-hero__text {
+  margin-top: 22rpx;
+  color: #A1A1AA;
+  font-size: 27rpx;
+  line-height: 1.62;
+}
+
+.category-scroll {
+  width: 100%;
+  margin-top: 18rpx;
+  white-space: nowrap;
+}
+
+.category-row {
+  display: flex;
+  gap: 14rpx;
+}
+
+.gear-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18rpx;
+}
+
+.modal-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  align-items: flex-end;
+  padding: 32rpx;
+  background: rgba(0, 0, 0, 0.72);
+}
+
+.publisher,
+.detail {
+  width: 100%;
+  padding: 32rpx;
+}
+
+.publisher__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 28rpx;
+}
+
+.publisher__title,
+.detail__name {
+  color: #F5F5F7;
+  font-size: 34rpx;
+  font-weight: 800;
+  line-height: 1.25;
+}
+
+.publisher__top button {
+  color: #A1A1AA;
+  font-size: 24rpx;
+}
+
+.picker-field {
+  display: flex;
+  height: 88rpx;
+  align-items: center;
+  margin-bottom: 24rpx;
+  padding: 0 24rpx;
+  border: 1rpx solid rgba(255, 255, 255, 0.1);
+  border-radius: 20rpx;
+  color: #F5F5F7;
+  background: rgba(255, 255, 255, 0.07);
+  font-size: 28rpx;
+}
+
+.picker-field.compact {
+  margin-bottom: 0;
+}
+
+.field,
+.textarea {
+  margin-bottom: 24rpx;
+}
+
+.placeholder {
+  color: rgba(161, 161, 170, 0.68);
+}
+
+.detail__image {
+  display: flex;
+  height: 340rpx;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 28rpx;
+  border-radius: 24rpx;
+  color: rgba(245, 245, 247, 0.72);
+  background:
+    radial-gradient(circle at 22% 20%, rgba(185, 255, 74, 0.2), transparent 34%),
+    #111111;
+  font-size: 30rpx;
+  font-weight: 800;
+}
+
+.detail__meta,
+.detail__desc {
+  margin-top: 14rpx;
+  color: #A1A1AA;
+  font-size: 25rpx;
+  line-height: 1.55;
+}
+
+.detail__price {
+  margin-top: 22rpx;
+  color: #B9FF4A;
+  font-size: 48rpx;
+  font-weight: 840;
+}
+
+.detail__actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16rpx;
+  margin-top: 30rpx;
+}

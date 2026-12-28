@@ -1,0 +1,7 @@
+task: rally
+arch: TODO
+dataset_root: datasets/processed/rally
+epochs: 50
+batch_size: 8
+lr: 0.001
+export: [onnx, coreml]

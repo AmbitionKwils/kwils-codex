@@ -1,0 +1,9 @@
+task: court_detection
+arch: deeplabv3           # deeplabv3 | unet | keypoint
+input_size: [512, 512]
+classes: [background, court, singles_line, doubles_line, net]
+dataset_root: datasets/kwils_court
+epochs: 80
+batch_size: 6
+lr: 0.0005
+export: [onnx, coreml]

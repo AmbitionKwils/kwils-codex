@@ -1,0 +1,52 @@
+node_modules/
+.next/
+out/
+out 2/
+dist/
+*.tsbuildinfo
+.DS_Store
+.env*
+!.env.example
+!.env*.example
+.vercel
+server/data/
+ai/reference/**/repo/
+runs/
+
+# Local preview, research, and generated QA outputs.
+output/
+docx_preview/
+docx_render/
+video_preview/
+.media-cache/
+.playwright-cli/
+
+# Python / model-training local environments and caches.
+.venv/
+**/.venv/
+__pycache__/
+*.py[cod]
+
+# Xcode local state and generated result bundles.
+DerivedData/
+xcuserdata/
+*.xcuserstate
+*.xcactivitylog
+*.xcresult/
+
+# Logs and coverage outputs.
+*.log
+logs/
+coverage/
+
+# ML training data blobs and re-downloadable model weights — never commit.
+# (tools/shuttle-model videos+dataset ≈417MB, ai/datasets/public ≈36MB, *.pt
+# are public pretrained weights; scripts/configs stay tracked, .gitkeep keeps
+# the dataset directory scaffold.)
+tools/shuttle-model/videos/*
+!tools/shuttle-model/videos/*.txt
+tools/shuttle-model/dataset/
+ai/datasets/public/**
+!ai/datasets/public/**/
+!ai/datasets/public/**/.gitkeep
+*.pt

@@ -1,0 +1,53 @@
+<view class="page-quiet record-page">
+  <view class="record-status card">
+    <view>
+      <view class="record-status__label">今日录像状态</view>
+      <view class="record-status__title">{{isRecording ? '正在记录这一回合' : '准备记录下一场球'}}</view>
+      <view class="record-status__sub">今日录像 {{todayCount}} 场 · 高光 {{highlightCount}} 个</view>
+    </view>
+    <view class="{{isRecording ? 'record-dot active' : 'record-dot'}}"></view>
+  </view>
+
+  <view class="mode-switch">
+    <button class="{{mode === 'camera' ? 'chip chip-active' : 'chip'}}" data-mode="camera" bindtap="setMode">实时录像</button>
+    <button class="{{mode === 'choose' ? 'chip chip-active' : 'chip'}}" data-mode="choose" bindtap="setMode">上传/选择视频</button>
+  </view>
+
+  <view class="court-field">
+    <view class="form-label">球场</view>
+    <input class="field" value="{{courtName}}" bindinput="onCourtInput" placeholder="填写球馆与场地" placeholder-class="placeholder" />
+  </view>
+
+  <view class="preview-shell">
+    <camera wx:if="{{mode === 'camera' && !playbackPath}}" class="camera-view" device-position="{{devicePosition}}" flash="off" binderror="onCameraError"></camera>
+    <video wx:elif="{{playbackPath}}" class="camera-view" src="{{playbackPath}}" controls autoplay object-fit="contain"></video>
+    <view wx:else class="choose-view">
+      <view class="choose-view__mark">K</view>
+      <view class="choose-view__title">选择一段录像，让它进入 Kwils 档案。</view>
+      <view class="choose-view__text">可以拍摄新视频，也可以从相册选择训练或比赛录像。</view>
+    </view>
+    <cover-view wx:if="{{isRecording}}" class="record-timer">{{recordSecondsText}}</cover-view>
+    <cover-view class="record-control-dock">
+      <cover-view class="record-control-pill" bindtap="chooseMedia">导入</cover-view>
+      <cover-view class="{{isRecording ? 'record-shutter recording' : 'record-shutter'}}" bindtap="toggleRecording">
+        <cover-view class="record-shutter__core"></cover-view>
+      </cover-view>
+      <cover-view class="record-control-pill" data-title="滤镜" bindtap="showFeatureToast">滤镜</cover-view>
+      <cover-view class="record-control-pill" data-title="AI" bindtap="showFeatureToast">AI</cover-view>
+    </cover-view>
+  </view>
+
+  <section-title title="我的录像" subtitle="录像会保存在本地缓存，重新打开页面也能看到。" />
+  <view class="record-list">
+    <video-card wx:for="{{recordings}}" wx:key="id" item="{{item}}" bind:play="playRecord" bind:delete="deleteRecord" />
+    <empty-state wx:if="{{recordings.length === 0}}" title="还没有录像记录" text="开始录像或选择一段视频，Kwils 会自动生成一条录像档案。" />
+  </view>
+
+  <section-title title="即将接入的场馆级能力" subtitle="多机位、AI 高光和比赛分析会在后续版本接入云端与场馆硬件。" />
+  <view class="future-grid">
+    <view class="future-card">多机位同步</view>
+    <view class="future-card">AI 自动高光</view>
+    <view class="future-card">比赛理解</view>
+    <view class="future-card">训练报告</view>
+  </view>
+</view>

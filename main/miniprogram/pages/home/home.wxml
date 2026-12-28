@@ -1,0 +1,73 @@
+<view class="page home-page">
+  <view class="home-hero">
+    <view class="brand-row">
+      <view class="brand-mark">K</view>
+      <view>
+        <view class="brand-name">KWILS</view>
+        <view class="brand-kicker">AI BADMINTON STUDIO</view>
+      </view>
+      <view class="member-pill">{{user.membership || 'Kwils Pro'}}</view>
+    </view>
+    <view class="hero-layout">
+      <view class="hero-copy">
+        <view class="hero-title">Kwils</view>
+        <view class="home-slogan">Capture Every Rally.</view>
+        <view class="hero-subtitle">多机位录像、AI 高光、训练复盘和球友动态，沉淀你的羽毛球数字生涯。</view>
+        <view class="hero-actions">
+          <button class="primary-btn home-cta" bindtap="goRecord">开始录像</button>
+          <button class="ghost-btn home-ghost" bindtap="goCommunity">看高光</button>
+        </view>
+      </view>
+      <view class="hero-cover">
+        <view class="hero-cover__status">{{aiQueue}}</view>
+        <view class="hero-cover__play">▶</view>
+        <view class="hero-cover__score">21:17</view>
+        <view class="hero-cover__meta">MULTI-CAM · 4K · 120FPS</view>
+      </view>
+    </view>
+  </view>
+
+  <view class="stats-grid">
+    <view class="stat-card" wx:for="{{stats}}" wx:key="label">
+      <view class="stat-card__tag">{{item.tag}}</view>
+      <view class="stat-card__value">{{item.value}}<text>{{item.unit}}</text></view>
+      <view class="stat-card__label">{{item.label}}</view>
+    </view>
+  </view>
+
+  <view class="cloud-card">
+    <view>
+      <view class="cloud-card__label">Cloud Locker</view>
+      <view class="cloud-card__value">{{cloudLabel}}</view>
+    </view>
+    <view class="cloud-card__right">
+      <view class="cloud-card__percent">{{cloudPercent}}%</view>
+      <view class="cloud-card__bar"><view style="width: {{cloudPercent}}%;"></view></view>
+    </view>
+  </view>
+
+  <section-title title="最近录像" subtitle="训练、比赛和高光会自动沉淀到这里。" action-text="去录像" bind:action="goRecord" />
+  <view class="stack">
+    <video-card wx:for="{{recentRecordings}}" wx:key="id" item="{{item}}" show-delete="{{false}}" bind:play="playRecording" />
+    <empty-state wx:if="{{recentRecordings.length === 0}}" title="还没有录像" text="完成第一次录像后，它会出现在首页和你的生涯档案中。" action-text="开始录像" bind:action="goRecord" />
+  </view>
+
+  <section-title title="热门高光与讨论" subtitle="社区内容来自真实回合、技术问题和球友关系。" action-text="去社区" bind:action="goCommunity" />
+  <view class="stack">
+    <post-card wx:for="{{hotPosts}}" wx:key="id" item="{{item}}" bind:like="likePost" bind:favorite="favoritePost" bind:comment="commentPost" />
+  </view>
+
+  <section-title title="推荐球馆" subtitle="未来接入场馆固定机位、多视角回放与赛事服务。" />
+  <view class="venue-list">
+    <view class="venue-card" wx:for="{{venues}}" wx:key="id">
+      <view class="venue-card__top">
+        <view>
+          <view class="venue-card__name">{{item.name}}</view>
+          <view class="venue-card__meta">{{item.distance}} · {{item.courts}} 片场地</view>
+        </view>
+        <view class="venue-card__tag">{{item.activity}}</view>
+      </view>
+      <view class="venue-card__feature">{{item.feature}}</view>
+    </view>
+  </view>
+</view>

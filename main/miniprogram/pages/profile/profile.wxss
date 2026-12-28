@@ -1,0 +1,287 @@
+.profile-page {
+  padding-bottom: 96rpx;
+}
+
+.profile-card {
+  overflow: hidden;
+  padding: 28rpx;
+  border: 1rpx solid rgba(255, 255, 255, 0.14);
+  border-radius: 32rpx;
+  background:
+    linear-gradient(135deg, rgba(185, 255, 74, 0.18), rgba(255, 255, 255, 0.08) 42%, rgba(255, 107, 41, 0.16)),
+    #0A0A0A;
+  box-shadow: 0 34rpx 88rpx rgba(0, 0, 0, 0.42);
+}
+
+.profile-top {
+  display: flex;
+  align-items: center;
+  gap: 22rpx;
+}
+
+.profile-avatar {
+  position: relative;
+  display: flex;
+  width: 104rpx;
+  height: 104rpx;
+  align-items: center;
+  justify-content: center;
+  border-radius: 30rpx;
+  color: #050505;
+  background: linear-gradient(135deg, #B9FF4A, #FFFFFF);
+  font-size: 42rpx;
+  font-weight: 840;
+}
+
+.profile-avatar text {
+  position: absolute;
+  right: -5rpx;
+  bottom: -5rpx;
+  width: 24rpx;
+  height: 24rpx;
+  border: 4rpx solid #0A0A0A;
+  border-radius: 50%;
+  background: #B9FF4A;
+}
+
+.profile-info {
+  min-width: 0;
+  flex: 1;
+}
+
+.profile-name {
+  color: #F5F5F7;
+  font-size: 40rpx;
+  font-weight: 820;
+}
+
+.profile-level {
+  margin-top: 10rpx;
+  color: #A1A1AA;
+  font-size: 24rpx;
+}
+
+.profile-badge {
+  display: flex;
+  height: 42rpx;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  padding: 0 14rpx;
+  border-radius: 999rpx;
+  color: #050505;
+  background: #B9FF4A;
+  font-size: 18rpx;
+  font-weight: 860;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.membership-card {
+  display: flex;
+  justify-content: space-between;
+  gap: 20rpx;
+  margin-top: 28rpx;
+  padding: 24rpx;
+  border: 1rpx solid rgba(255, 255, 255, 0.16);
+  border-radius: 26rpx;
+  background: rgba(5, 5, 5, 0.46);
+}
+
+.membership-card__label {
+  color: #B9FF4A;
+  font-size: 21rpx;
+  font-weight: 840;
+  letter-spacing: 0.12em;
+}
+
+.membership-card__title {
+  margin-top: 10rpx;
+  color: #F5F5F7;
+  font-size: 38rpx;
+  font-weight: 880;
+  line-height: 1;
+}
+
+.membership-card__meta {
+  margin-top: 14rpx;
+  color: rgba(245, 245, 247, 0.62);
+  font-size: 21rpx;
+  line-height: 1.42;
+}
+
+.membership-card__score {
+  flex: 0 0 auto;
+  color: #FFFFFF;
+  font-size: 74rpx;
+  font-weight: 920;
+  line-height: 0.92;
+}
+
+.cloud-panel {
+  margin-top: 22rpx;
+  padding: 26rpx;
+  border: 1rpx solid rgba(255, 255, 255, 0.1);
+  border-radius: 28rpx;
+  background: rgba(255, 255, 255, 0.065);
+}
+
+.cloud-panel__top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+
+.cloud-panel__label {
+  color: #A1A1AA;
+  font-size: 21rpx;
+  font-weight: 780;
+  letter-spacing: 0.16em;
+}
+
+.cloud-panel__value {
+  margin-top: 10rpx;
+  color: #F5F5F7;
+  font-size: 32rpx;
+  font-weight: 820;
+}
+
+.cloud-panel__percent {
+  color: #B9FF4A;
+  font-size: 40rpx;
+  font-weight: 900;
+}
+
+.cloud-panel__bar {
+  height: 14rpx;
+  margin-top: 22rpx;
+  overflow: hidden;
+  border-radius: 999rpx;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.cloud-panel__bar view {
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #B9FF4A, #FFFFFF);
+}
+
+.cloud-panel__meta {
+  margin-top: 14rpx;
+  color: #A1A1AA;
+  font-size: 22rpx;
+  line-height: 1.46;
+}
+
+.career-card {
+  margin-top: 24rpx;
+  padding: 32rpx;
+}
+
+.career-title {
+  color: #F5F5F7;
+  font-size: 42rpx;
+  font-weight: 820;
+  line-height: 1.15;
+}
+
+.career-text {
+  margin-top: 16rpx;
+  color: #A1A1AA;
+  font-size: 26rpx;
+  line-height: 1.58;
+}
+
+.career-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16rpx;
+  margin-top: 28rpx;
+}
+
+.career-stat {
+  min-height: 132rpx;
+  padding: 22rpx;
+  border-radius: 20rpx;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.career-stat view {
+  color: #B9FF4A;
+  font-size: 40rpx;
+  font-weight: 840;
+}
+
+.career-stat text {
+  display: block;
+  margin-top: 10rpx;
+  color: #A1A1AA;
+  font-size: 22rpx;
+}
+
+.career-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 14rpx;
+  margin-top: 28rpx;
+}
+
+.career-lines > view {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20rpx;
+  padding-top: 14rpx;
+  border-top: 1rpx solid rgba(255, 255, 255, 0.08);
+}
+
+.career-lines text {
+  color: #A1A1AA;
+  font-size: 24rpx;
+}
+
+.career-lines view view {
+  color: #F5F5F7;
+  font-size: 25rpx;
+  font-weight: 720;
+  text-align: right;
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 18rpx;
+}
+
+.gear-strip {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18rpx;
+}
+
+.favorite-card {
+  padding: 26rpx;
+}
+
+.favorite-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 72rpx;
+  border-bottom: 1rpx solid rgba(255, 255, 255, 0.08);
+}
+
+.favorite-row:last-child {
+  border-bottom: 0;
+}
+
+.favorite-row text {
+  color: #A1A1AA;
+  font-size: 26rpx;
+}
+
+.favorite-row view {
+  color: #B9FF4A;
+  font-size: 32rpx;
+  font-weight: 820;
+}

@@ -1,0 +1,62 @@
+<view class="page-quiet gear-page">
+  <view class="gear-hero">
+    <view class="gear-hero__title">装备不是货架，是球友经验的一部分。</view>
+    <view class="gear-hero__text">在 Kwils，装备交易和测评来自真实球场、真实打法和真实使用反馈。</view>
+  </view>
+
+  <scroll-view class="category-scroll" scroll-x show-scrollbar="{{false}}">
+    <view class="category-row">
+      <button wx:for="{{categories}}" wx:key="*this" data-category="{{item}}" class="{{activeCategory === item ? 'chip chip-active' : 'chip'}}" bindtap="selectCategory">{{item}}</button>
+    </view>
+  </scroll-view>
+
+  <section-title title="装备交流与交易" subtitle="筛选真实球友发布的球拍、球鞋、球线与二手装备。" />
+  <view class="gear-grid">
+    <gear-card wx:for="{{filteredItems}}" wx:key="id" item="{{item}}" bind:favorite="toggleFavorite" bind:detail="showDetail" />
+  </view>
+  <empty-state wx:if="{{filteredItems.length === 0}}" title="这个分类还没有装备" text="发布一件你正在使用或想转让的装备。" action-text="发布装备" bind:action="openPublisher" />
+
+  <view wx:if="{{showPublisher}}" class="modal-mask">
+    <view class="publisher card">
+      <view class="publisher__top">
+        <view class="publisher__title">发布装备</view>
+        <button bindtap="closePublisher">关闭</button>
+      </view>
+      <view class="form-label">分类</view>
+      <picker range="{{gearCategories}}" value="{{categoryIndex}}" bindchange="onCategoryChange">
+        <view class="picker-field">{{newGear.category}}</view>
+      </picker>
+      <view class="form-label">名称</view>
+      <input class="field" value="{{newGear.name}}" placeholder="例如：ASTROX 77 PRO" placeholder-class="placeholder" bindinput="onNameInput" />
+      <view class="grid-2">
+        <view>
+          <view class="form-label">价格</view>
+          <input class="field" type="number" value="{{newGear.price}}" placeholder="¥" placeholder-class="placeholder" bindinput="onPriceInput" />
+        </view>
+        <view>
+          <view class="form-label">成色</view>
+          <picker range="{{conditions}}" value="{{conditionIndex}}" bindchange="onConditionChange">
+            <view class="picker-field compact">{{newGear.condition}}</view>
+          </picker>
+        </view>
+      </view>
+      <view class="form-label">说明</view>
+      <textarea class="textarea" value="{{newGear.description}}" placeholder="写下适合打法、使用感受或转让原因" placeholder-class="placeholder" bindinput="onDescriptionInput" />
+      <button class="primary-btn" bindtap="publishGear">发布商品</button>
+    </view>
+  </view>
+
+  <view wx:if="{{detailItem}}" class="modal-mask">
+    <view class="detail card">
+      <view class="detail__image">Kwils Gear</view>
+      <view class="detail__name">{{detailItem.name}}</view>
+      <view class="detail__meta">{{detailItem.category}} · {{detailItem.condition}} · {{detailItem.seller}}</view>
+      <view class="detail__price">¥{{detailItem.price}}</view>
+      <view class="detail__desc">{{detailItem.description}}</view>
+      <view class="detail__actions">
+        <button class="ghost-btn" bindtap="closeDetail">关闭</button>
+        <button class="primary-btn" data-id="{{detailItem.id}}" bindtap="toggleFavorite">收藏</button>
+      </view>
+    </view>
+  </view>
+</view>

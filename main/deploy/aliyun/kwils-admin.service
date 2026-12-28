@@ -1,0 +1,19 @@
+[Unit]
+Description=Kwils Admin Next.js service
+After=network.target
+
+[Service]
+Type=simple
+User=www-data
+Group=www-data
+WorkingDirectory=/var/www/kwils/apps/admin/.next/standalone
+Environment=NODE_ENV=production
+Environment=PORT=3001
+EnvironmentFile=-/etc/kwils/admin.env
+ExecStart=/usr/bin/node server.js
+Restart=always
+RestartSec=5
+TimeoutStopSec=30
+
+[Install]
+WantedBy=multi-user.target

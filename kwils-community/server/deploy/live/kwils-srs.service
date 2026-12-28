@@ -1,0 +1,20 @@
+[Unit]
+Description=Kwils Live Relay (SRS via Docker)
+After=docker.service kwils-api.service
+Requires=docker.service
+
+[Service]
+Restart=always
+RestartSec=3
+# host 网络:SRS 直接占 1935/1985,回调可达 127.0.0.1:8787 的 Kwils API
+ExecStartPre=-/usr/bin/docker rm -f kwils-srs
+# DVR 卷必须挂到 API 的 KWILS_DATA_DIR/live-dvr(on_dvr 回调按 dataDir 找文件)。
+# 本机 KWILS_DATA_DIR=/var/lib/kwils;改环境时同步改这里。
+ExecStart=/usr/bin/docker run --name kwils-srs --network host \
+  -v /opt/kwils/server/deploy/live/srs.conf:/usr/local/srs/conf/kwils.conf:ro \
+  -v /var/lib/kwils/live-dvr:/dvr \
+  ossrs/srs:5 ./objs/srs -c conf/kwils.conf
+ExecStop=/usr/bin/docker stop kwils-srs
+
+[Install]
+WantedBy=multi-user.target

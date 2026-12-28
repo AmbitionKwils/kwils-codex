@@ -1,0 +1,45 @@
+{
+  "pages": [
+    "pages/home/home",
+    "pages/record/record",
+    "pages/community/community",
+    "pages/gear/gear",
+    "pages/profile/profile"
+  ],
+  "window": {
+    "navigationBarTitleText": "Kwils",
+    "navigationBarBackgroundColor": "#050505",
+    "navigationBarTextStyle": "white",
+    "backgroundColor": "#050505",
+    "backgroundTextStyle": "light"
+  },
+  "tabBar": {
+    "color": "#A1A1AA",
+    "selectedColor": "#B9FF4A",
+    "backgroundColor": "#050505",
+    "borderStyle": "black",
+    "list": [
+      {
+        "pagePath": "pages/home/home",
+        "text": "首页"
+      },
+      {
+        "pagePath": "pages/record/record",
+        "text": "录像"
+      },
+      {
+        "pagePath": "pages/community/community",
+        "text": "社区"
+      },
+      {
+        "pagePath": "pages/gear/gear",
+        "text": "装备"
+      },
+      {
+        "pagePath": "pages/profile/profile",
+        "text": "我的"
+      }
+    ]
+  },
+  "style": "v2"
+}

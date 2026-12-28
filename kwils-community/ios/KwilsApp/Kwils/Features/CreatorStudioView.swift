@@ -1,0 +1,580 @@
+import Observation
+import PhotosUI
+import SwiftUI
+
+enum CreatorStudioEntry: Hashable, Sendable {
+    case recordingSession(RecordingSession)
+    case mediaAsset(RecordingAsset)
+    case highlight(asset: RecordingAsset, id: UUID, title: String, start: TimeInterval, end: TimeInterval)
+}
+
+@MainActor
+@Observable
+final class CreatorStudioRenderQueue {
+    static let shared = CreatorStudioRenderQueue()
+
+    private(set) var progress: [UUID: Double] = [:]
+    private(set) var projects: [UUID: EditProject] = [:]
+    private var tasks: [UUID: Task<Void, Never>] = [:]
+
+    func isRendering(_ projectID: UUID) -> Bool { tasks[projectID] != nil }
+
+    func start(
+        project input: EditProject,
+        assets: [RecordingAsset],
+        mediaStore: MediaStore,
+        repository: EditProjectRepository
+    ) {
+        guard tasks[input.id] == nil else { return }
+        var project = input
+        project.status = .rendering
+        project.errorMessage = nil
+        if let sourceAssetID = project.sourceAssetIds.first {
+            project.renderJob = MediaProcessingJob(
+                type: .communityTranscode,
+                idempotencyKey: "creator:\(project.id.uuidString.lowercased()):v\(project.timeline.version)",
+                inputAssetId: sourceAssetID,
+                processorVersion: "default-export-v2",
+                status: .processing,
+                progress: 0,
+                createdAt: project.createdAt,
+                startedAt: Date()
+            )
+        }
+        projects[project.id] = project
+        progress[project.id] = 0
+        Task { try? await repository.save(project) }
+        let renderInput = project
+        let projectID = project.id
+
+        tasks[project.id] = Task { [weak self] in
+            do {
+                guard let source = assets.first(where: { $0.id == renderInput.sourceAssetIds.first }) else {
+                    throw CreatorStudioRenderError.sourceMissing
+                }
+                async let poster = CreatorPosterService().render(project: renderInput, sourceAsset: source)
+                let result = try await CreatorStudioRenderCoordinator().render(
+                    project: renderInput,
+                    assets: assets
+                ) { value in
+                    Task { @MainActor in CreatorStudioRenderQueue.shared.setProgress(value, projectID: projectID) }
+                }
+                guard let path = result.rendition.localPath,
+                      let playbackAsset = mediaStore.registerCommunityPlayback(
+                        sourceAssetID: source.id,
+                        localURL: URL(fileURLWithPath: path),
+                        duration: result.rendition.duration
+                      ) else {
+                    throw CreatorStudioRenderError.exportFailed("社区播放版本未能登记。")
+                }
+                project.renderJob = result.job
+                project.playbackRendition = result.rendition
+                project.posterRendition = try await poster
+                project.cover.posterRenditionId = project.posterRendition?.id
+                project.registeredPlaybackAssetId = playbackAsset.id
+                project.status = .rendered
+                project.updatedAt = Date()
+                try await repository.save(project)
+                self?.projects[project.id] = project
+                self?.progress[project.id] = 1
+            } catch is CancellationError {
+                project.status = .draft
+                project.errorMessage = "渲染已取消，编辑草稿仍保留。"
+                try? await repository.save(project)
+                self?.projects[project.id] = project
+            } catch {
+                project.status = .failed
+                project.errorMessage = error.localizedDescription
+                try? await repository.save(project)
+                self?.projects[project.id] = project
+            }
+            self?.tasks[project.id] = nil
+        }
+    }
+
+    private func setProgress(_ value: Double, projectID: UUID) {
+        progress[projectID] = min(max(value, 0), 1)
+    }
+}
+
+struct CreatorStudioView: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(MediaStore.self) private var media
+
+    let entry: CreatorStudioEntry
+    private let repository: EditProjectRepository
+
+    @State private var project: EditProject?
+    @State private var sourceAsset: RecordingAsset?
+    @State private var selectedClipID: UUID?
+    @State private var coverImageItem: PhotosPickerItem?
+    @State private var publishDraft: CommunityComposerDraftForm?
+    @State private var queue = CreatorStudioRenderQueue.shared
+    @State private var loadError: String?
+
+    init(entry: CreatorStudioEntry, repository: EditProjectRepository = EditProjectRepository()) {
+        self.entry = entry
+        self.repository = repository
+    }
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if let project, let sourceAsset {
+                    editor(project: project, sourceAsset: sourceAsset)
+                } else if let loadError {
+                    ContentUnavailableView("无法打开 Creator Studio", systemImage: "exclamationmark.triangle", description: Text(loadError))
+                } else {
+                    ProgressView("正在恢复编辑工程…")
+                }
+            }
+            .background(ReferenceDesign.canvas)
+            .navigationTitle("Creator Studio")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("关闭") { dismiss() }
+                }
+            }
+        }
+        .task { await restoreProject() }
+        .onChange(of: project) { _, value in
+            guard let value else { return }
+            Task { try? await repository.save(value) }
+        }
+        .onChange(of: queue.projects) { _, projects in
+            guard let id = project?.id, let updated = projects[id] else { return }
+            project = updated
+        }
+        .onChange(of: coverImageItem) { _, item in
+            guard let item else { return }
+            Task { await importCover(item) }
+        }
+        .sheet(isPresented: Binding(
+            get: { publishDraft != nil },
+            set: { if !$0 { publishDraft = nil } }
+        )) {
+            if let publishDraft {
+                ReferenceCommunityPublishFlow(initialDraft: publishDraft) { _ in
+                    self.publishDraft = nil
+                    dismiss()
+                }
+            }
+        }
+    }
+
+    private func editor(project: EditProject, sourceAsset: RecordingAsset) -> some View {
+        ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 16) {
+                statusCard(project)
+                timelineSection(project, sourceAsset: sourceAsset)
+                aspectSection(project)
+                coverSection(project, sourceAsset: sourceAsset)
+                textSection(project)
+                matchSection(project)
+                renderSection(project, sourceAsset: sourceAsset)
+            }
+            .padding(18)
+        }
+        .accessibilityIdentifier("kwils.creator.studio")
+    }
+
+    private func statusCard(_ project: EditProject) -> some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Text(statusTitle(project))
+                .font(.system(size: 16, weight: .bold))
+            if queue.isRendering(project.id) {
+                ProgressView(value: queue.progress[project.id] ?? 0)
+                Text("渲染可在离开页面后继续。上传完成不等于发布完成。")
+                    .font(.caption)
+                    .foregroundStyle(ReferenceDesign.secondary)
+            } else if let message = project.errorMessage {
+                Text(message).font(.caption).foregroundStyle(.red)
+            } else {
+                Text("原始录像保持私有；这里只编辑和发布派生版本。")
+                    .font(.caption)
+                    .foregroundStyle(ReferenceDesign.secondary)
+            }
+        }
+        .creatorPanel()
+    }
+
+    private func timelineSection(_ project: EditProject, sourceAsset: RecordingAsset) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Timeline").font(.system(size: 17, weight: .bold))
+            ForEach(videoClips(project)) { clip in
+                VStack(alignment: .leading, spacing: 9) {
+                    HStack {
+                        Button {
+                            selectedClipID = clip.id
+                        } label: {
+                            Text(clip.title ?? sourceAsset.title)
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(ReferenceDesign.ink)
+                        }
+                        Spacer()
+                        Button { moveClip(clip.id, delta: -1) } label: { Image(systemName: "arrow.left") }
+                        Button { moveClip(clip.id, delta: 1) } label: { Image(systemName: "arrow.right") }
+                        Button(role: .destructive) { deleteClip(clip.id) } label: { Image(systemName: "trash") }
+                    }
+                    Text("\(time(clip.sourceIn)) → \(time(clip.sourceOut))")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(ReferenceDesign.secondary)
+                    if selectedClipID == clip.id || (selectedClipID == nil && videoClips(project).first?.id == clip.id) {
+                        Text("起点").font(.caption)
+                        Slider(value: clipBinding(clip.id, edge: .start), in: 0...max(0.1, clip.sourceOut - 0.1))
+                            .accessibilityIdentifier("kwils.creator.trim.start")
+                        Text("终点").font(.caption)
+                        Slider(value: clipBinding(clip.id, edge: .end), in: min(sourceAsset.duration, clip.sourceIn + 0.1)...max(sourceAsset.duration, clip.sourceIn + 0.1))
+                            .accessibilityIdentifier("kwils.creator.trim.end")
+                    }
+                }
+                .padding(12)
+                .background(.white, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            }
+            if videoClips(project).isEmpty {
+                Text("时间线为空。返回选择至少一个 Highlight。")
+                    .font(.caption)
+                    .foregroundStyle(.red)
+            }
+        }
+        .creatorPanel()
+    }
+
+    private func aspectSection(_ project: EditProject) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("画幅").font(.system(size: 17, weight: .bold))
+            Picker("画幅", selection: aspectBinding) {
+                Text("16:9").tag(AspectRatio.landscape16x9)
+                Text("9:16").tag(AspectRatio.portrait9x16)
+            }
+            .pickerStyle(.segmented)
+            .accessibilityIdentifier("kwils.creator.aspect")
+            if project.aspectRatio == .portrait9x16 {
+                Text(project.hasDirectorFraming
+                     ? "将使用 DirectorTimeline 的动态取景路径生成 9:16，不会回退为固定中央裁切。"
+                     : "当前没有可用的 AutoDirector 取景数据。请手动选择横向取景，避免固定中央裁切。")
+                    .font(.caption)
+                    .foregroundStyle(ReferenceDesign.secondary)
+                if !project.hasDirectorFraming {
+                    HStack {
+                        Text("左")
+                        Slider(value: framingBinding, in: 0...1)
+                            .accessibilityIdentifier("kwils.creator.framing")
+                        Text("右")
+                    }
+                    .font(.caption)
+                }
+            }
+        }
+        .creatorPanel()
+    }
+
+    private func coverSection(_ project: EditProject, sourceAsset: RecordingAsset) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("封面").font(.system(size: 17, weight: .bold))
+            Picker("封面来源", selection: coverSourceBinding) {
+                Text("推荐帧").tag(EditProjectCoverSource.recommendedFrame)
+                Text("手动选帧").tag(EditProjectCoverSource.selectedFrame)
+                Text("上传图片").tag(EditProjectCoverSource.uploadedImage)
+            }
+            .pickerStyle(.segmented)
+            .accessibilityIdentifier("kwils.creator.cover.source")
+            if project.cover.source == .selectedFrame {
+                Slider(value: coverTimeBinding, in: 0...max(0.1, sourceAsset.duration))
+                    .accessibilityIdentifier("kwils.creator.cover.time")
+                Text("封面时间 \(time(project.cover.frameTime ?? 0))")
+                    .font(.caption.monospacedDigit())
+            } else if project.cover.source == .uploadedImage {
+                PhotosPicker(selection: $coverImageItem, matching: .images) {
+                    Label(project.cover.uploadedImagePath == nil ? "选择封面图片" : "重新选择封面", systemImage: "photo")
+                }
+            }
+        }
+        .creatorPanel()
+    }
+
+    private func textSection(_ project: EditProject) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("文字").font(.system(size: 17, weight: .bold))
+                Spacer()
+                Menu("添加模板") {
+                    Button("简洁标题") { addText(style: .clean, position: .bottom) }
+                    Button("比分强调") { addText(style: .scoreboard, position: .top) }
+                    Button("极简注释") { addText(style: .minimal, position: .center) }
+                }
+            }
+            ForEach(project.textLayers) { layer in
+                HStack {
+                    TextField("文字内容", text: textBinding(layer.id))
+                    Button(role: .destructive) { removeText(layer.id) } label: { Image(systemName: "xmark") }
+                }
+            }
+            if project.textLayers.isEmpty {
+                Text("仅提供三种稳定模板。文字会按时间范围写入导出视频。")
+                    .font(.caption)
+                    .foregroundStyle(ReferenceDesign.secondary)
+            }
+        }
+        .creatorPanel()
+    }
+
+    private func matchSection(_ project: EditProject) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Toggle("加入比赛信息", isOn: matchEnabledBinding)
+                .font(.system(size: 17, weight: .bold))
+            if project.scoreOverlay != nil {
+                Text("仅填写你明确希望公开的信息；不会读取私人 Match 字段。")
+                    .font(.caption)
+                    .foregroundStyle(ReferenceDesign.secondary)
+                TextField("场馆（可选）", text: matchVenueBinding)
+                    .textFieldStyle(.roundedBorder)
+                TextField("球员姓名，用逗号分隔（可选）", text: playerNamesBinding)
+                    .textFieldStyle(.roundedBorder)
+                HStack {
+                    Stepper("我方 \(project.scoreOverlay?.score?.homeScore ?? 0)", value: homeScoreBinding, in: 0...99)
+                    Stepper("对方 \(project.scoreOverlay?.score?.awayScore ?? 0)", value: awayScoreBinding, in: 0...99)
+                }
+                .font(.caption)
+            }
+        }
+        .creatorPanel()
+    }
+
+    private func renderSection(_ project: EditProject, sourceAsset: RecordingAsset) -> some View {
+        VStack(spacing: 10) {
+            if project.status == .rendered, project.registeredPlaybackAssetId != nil {
+                Button("继续填写并发布") { publishDraft = makePublishDraft(project, sourceAsset: sourceAsset) }
+                    .buttonStyle(.borderedProminent)
+                    .tint(ReferenceDesign.ink)
+                    .frame(maxWidth: .infinity)
+                    .accessibilityIdentifier("kwils.creator.publish")
+            } else {
+                Button(queue.isRendering(project.id) ? "正在渲染" : "开始渲染") { startRender(project) }
+                    .buttonStyle(.borderedProminent)
+                    .tint(ReferenceDesign.ink)
+                    .disabled(queue.isRendering(project.id) || project.requiresManualFraming || videoClips(project).isEmpty)
+                    .accessibilityIdentifier("kwils.creator.render")
+            }
+            Text("完成后生成 communityPlayback MP4。服务端 HLS Worker 未启用时，Feed 会使用该优化代理文件。")
+                .font(.caption)
+                .foregroundStyle(ReferenceDesign.secondary)
+        }
+        .creatorPanel()
+    }
+
+    private enum ClipEdge { case start, end }
+
+    private func videoClips(_ project: EditProject) -> [TimelineClip] {
+        project.timeline.tracks.first(where: { $0.kind == .video })?.clips ?? []
+    }
+
+    private var aspectBinding: Binding<AspectRatio> {
+        Binding(get: { project?.aspectRatio ?? .landscape16x9 }, set: { value in
+            project?.aspectRatio = value
+            project?.timeline.aspectRatio = value
+            project?.timeline.exportPreset = value == .portrait9x16 ? .social9x16 : .hd720p30
+            if value == .landscape16x9 { project?.manualFramingX = nil }
+        })
+    }
+
+    private var framingBinding: Binding<Double> {
+        Binding(get: { project?.manualFramingX ?? 0.5 }, set: { project?.manualFramingX = $0 })
+    }
+
+    private var coverSourceBinding: Binding<EditProjectCoverSource> {
+        Binding(get: { project?.cover.source ?? .recommendedFrame }, set: { project?.cover.source = $0 })
+    }
+
+    private var coverTimeBinding: Binding<Double> {
+        Binding(get: { project?.cover.frameTime ?? 0 }, set: { project?.cover.frameTime = $0 })
+    }
+
+    private var matchEnabledBinding: Binding<Bool> {
+        Binding(get: { project?.scoreOverlay != nil }, set: { enabled in
+            project?.scoreOverlay = enabled
+                ? MatchOverlay(score: ScoreOverlay(homeScore: 0, awayScore: 0), venue: nil, date: nil, playerNames: [])
+                : nil
+        })
+    }
+
+    private var matchVenueBinding: Binding<String> {
+        Binding(get: { project?.scoreOverlay?.venue ?? "" }, set: { project?.scoreOverlay?.venue = $0 })
+    }
+
+    private var playerNamesBinding: Binding<String> {
+        Binding(get: { project?.scoreOverlay?.playerNames.joined(separator: ", ") ?? "" }, set: { value in
+            project?.scoreOverlay?.playerNames = value.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        })
+    }
+
+    private var homeScoreBinding: Binding<Int> {
+        Binding(get: { project?.scoreOverlay?.score?.homeScore ?? 0 }, set: { project?.scoreOverlay?.score?.homeScore = $0 })
+    }
+
+    private var awayScoreBinding: Binding<Int> {
+        Binding(get: { project?.scoreOverlay?.score?.awayScore ?? 0 }, set: { project?.scoreOverlay?.score?.awayScore = $0 })
+    }
+
+    private func clipBinding(_ id: UUID, edge: ClipEdge) -> Binding<Double> {
+        Binding(get: {
+            guard let clip = project.map(videoClips)?.first(where: { $0.id == id }) else { return 0 }
+            return edge == .start ? clip.sourceIn : clip.sourceOut
+        }, set: { value in
+            guard var current = project,
+                  let clip = videoClips(current).first(where: { $0.id == id }) else { return }
+            let start = edge == .start ? min(value, clip.sourceOut - 0.1) : clip.sourceIn
+            let end = edge == .end ? max(value, clip.sourceIn + 0.1) : clip.sourceOut
+            current.timeline = DefaultEditorService().trim(current.timeline, clipID: id, sourceIn: start, sourceOut: end)
+            project = current
+        })
+    }
+
+    private func moveClip(_ id: UUID, delta: Int) {
+        guard var current = project,
+              let track = current.timeline.tracks.first(where: { $0.kind == .video }) else { return }
+        var ids = track.clips.map(\.id)
+        guard let index = ids.firstIndex(of: id) else { return }
+        let destination = min(max(0, index + delta), ids.count - 1)
+        guard destination != index else { return }
+        ids.swapAt(index, destination)
+        current.timeline = DefaultEditorService().reorder(current.timeline, trackID: track.id, clipIDs: ids)
+        project = current
+    }
+
+    private func deleteClip(_ id: UUID) {
+        guard var current = project else { return }
+        current.timeline = DefaultEditorService().delete(current.timeline, clipID: id)
+        project = current
+    }
+
+    private func addText(style: TextOverlayStyle, position: TextOverlayPosition) {
+        guard var current = project else { return }
+        current.textLayers.append(TextOverlay(
+            content: "",
+            position: position,
+            style: style,
+            timeRange: 0...max(0.1, current.timeline.totalDuration)
+        ))
+        project = current
+    }
+
+    private func textBinding(_ id: UUID) -> Binding<String> {
+        Binding(get: { project?.textLayers.first(where: { $0.id == id })?.content ?? "" }, set: { value in
+            guard let index = project?.textLayers.firstIndex(where: { $0.id == id }) else { return }
+            project?.textLayers[index].content = value
+        })
+    }
+
+    private func removeText(_ id: UUID) { project?.textLayers.removeAll { $0.id == id } }
+
+    private func startRender(_ project: EditProject) {
+        let assets = project.sourceAssetIds.compactMap(media.asset)
+        queue.start(project: project, assets: assets, mediaStore: media, repository: repository)
+    }
+
+    private func makePublishDraft(_ project: EditProject, sourceAsset: RecordingAsset) -> CommunityComposerDraftForm? {
+        guard let playbackAssetID = project.registeredPlaybackAssetId,
+              let playback = media.asset(playbackAssetID),
+              let localPath = playback.localPath else { return nil }
+        let reference = CommunityMediaReference(
+            sourceAssetID: sourceAsset.id,
+            playbackAssetID: playback.id,
+            sourceSessionID: sourceAsset.sessionID,
+            sourceHighlightID: project.sourceHighlightId,
+            variant: .communityPlayback,
+            localPath: localPath,
+            remoteVideoID: playback.remoteID,
+            duration: playback.duration,
+            thumbnailPath: project.posterRendition?.localPath,
+            sport: "badminton"
+        )
+        return CommunityComposerDraftForm(
+            type: project.sourceHighlightId == nil ? .video : .highlight,
+            title: project.timeline.name,
+            body: "",
+            tags: project.sourceHighlightId == nil ? ["羽毛球"] : ["高光", "羽毛球"],
+            location: sourceAsset.courtName,
+            videoPath: localPath,
+            visibility: .private,
+            mediaReference: reference
+        )
+    }
+
+    private func restoreProject() async {
+        guard let resolved = resolveEntry() else {
+            loadError = "入口没有可用的本地 RecordingAsset。"
+            return
+        }
+        sourceAsset = resolved.asset
+        if var existing = await repository.latest(sourceAssetID: resolved.asset.id, sourceHighlightID: resolved.highlightID) {
+            if existing.status == .rendering && !queue.isRendering(existing.id) {
+                existing.status = .failed
+                existing.errorMessage = "上次渲染在 App 退出时中断，草稿已恢复，可重新渲染。"
+            }
+            project = existing
+            selectedClipID = videoClips(existing).first?.id
+        } else {
+            let created = EditProject.make(
+                asset: resolved.asset,
+                title: resolved.title,
+                sourceIn: resolved.start,
+                sourceOut: resolved.end,
+                highlightID: resolved.highlightID
+            )
+            project = created
+            selectedClipID = videoClips(created).first?.id
+            try? await repository.save(created)
+        }
+    }
+
+    private func resolveEntry() -> (asset: RecordingAsset, highlightID: UUID?, title: String, start: TimeInterval, end: TimeInterval)? {
+        switch entry {
+        case .mediaAsset(let asset):
+            return (asset, nil, asset.title, 0, asset.duration)
+        case .recordingSession(let session):
+            guard let id = session.producedAssetID, let asset = media.asset(id) else { return nil }
+            return (asset, nil, asset.title, 0, asset.duration)
+        case .highlight(let asset, let id, let title, let start, let end):
+            return (asset, id, title, start, end)
+        }
+    }
+
+    private func importCover(_ item: PhotosPickerItem) async {
+        guard let data = try? await item.loadTransferable(type: Data.self) else { return }
+        do {
+            let root = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+                .appendingPathComponent("KwilsCreatorStudio/CoverImports", isDirectory: true)
+            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+            let url = root.appendingPathComponent("cover-\(UUID().uuidString)").appendingPathExtension("jpg")
+            try data.write(to: url, options: .atomic)
+            project?.cover.uploadedImagePath = url.path
+        } catch {
+            project?.errorMessage = error.localizedDescription
+        }
+    }
+
+    private func statusTitle(_ project: EditProject) -> String {
+        switch project.status {
+        case .draft: "编辑草稿"
+        case .rendering: "正在渲染 \(Int((queue.progress[project.id] ?? 0) * 100))%"
+        case .rendered: "社区播放版本已就绪"
+        case .failed: "渲染未完成"
+        }
+    }
+
+    private func time(_ seconds: TimeInterval) -> String {
+        let value = max(0, Int(seconds.rounded()))
+        return String(format: "%02d:%02d", value / 60, value % 60)
+    }
+}
+
+private extension View {
+    func creatorPanel() -> some View {
+        padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(.white, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .overlay { RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(ReferenceDesign.line) }
+    }
+}

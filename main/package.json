@@ -1,0 +1,44 @@
+{
+  "name": "kwils-official-website",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "verify:opening": "node scripts/verify-opening-protection.mjs",
+    "verify:gate": "node scripts/verify-beta-access-protection.mjs",
+    "production-chain:qa": "node apps/admin/scripts/production-chain-qa.mjs",
+    "ios:smoke": "bash ios/KwilsApp/scripts/local-smoke.sh",
+    "ios:device-install": "bash ios/KwilsApp/scripts/install-device.sh",
+    "ios:device-launch": "bash ios/KwilsApp/scripts/install-device.sh --launch-only",
+    "ios:field-qa": "bash ios/KwilsApp/scripts/device-field-qa.sh",
+    "gateway:install": "npm --prefix edge-gateway install",
+    "gateway:dev": "npm --prefix edge-gateway run dev",
+    "gateway:test": "npm --prefix edge-gateway test",
+    "gateway:typecheck": "npm --prefix edge-gateway run typecheck",
+    "gateway:build": "npm --prefix edge-gateway run build",
+    "prebuild": "npm run verify:opening && npm run verify:gate",
+    "build": "next build",
+    "start": "next start",
+    "typecheck": "tsc --noEmit",
+    "lint": "tsc --noEmit"
+  },
+  "dependencies": {
+    "framer-motion": "12.40.0",
+    "lucide-react": "1.16.0",
+    "next": "16.2.6",
+    "react": "19.2.6",
+    "react-dom": "19.2.6"
+  },
+  "overrides": {
+    "postcss": "8.5.15"
+  },
+  "devDependencies": {
+    "@types/node": "latest",
+    "@types/react": "latest",
+    "@types/react-dom": "latest",
+    "autoprefixer": "latest",
+    "postcss": "8.5.15",
+    "tailwindcss": "3.4.19",
+    "typescript": "latest"
+  }
+}

@@ -1,0 +1,10 @@
+.git
+.playwright-cli
+docx_preview
+docx_render
+*.png
+*.zip
+*.py
+*.txt
+*.pdf
+*.docx

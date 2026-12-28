@@ -1,0 +1,36 @@
+<view class="post-card">
+  <view class="post-card__top">
+    <view class="post-card__avatar">
+      <text>{{avatarLetter}}</text>
+      <view></view>
+    </view>
+    <view class="post-card__author">
+      <view>{{item.author}}</view>
+      <text>{{item.badge || 'Kwils Player'}} · {{item.createdAt}}</text>
+    </view>
+    <view class="post-card__category">{{item.category}}</view>
+  </view>
+  <view class="post-card__signal">
+    <text>{{item.sportTag || 'RALLY NOTE'}}</text>
+    <view>{{item.aiStatus || 'AI 可生成复盘'}}</view>
+  </view>
+  <view class="post-card__title">{{item.title}}</view>
+  <view class="post-card__content">{{item.content}}</view>
+  <view class="post-card__media">
+    <image wx:if="{{item.image}}" class="post-card__image" src="{{item.image}}" mode="aspectFill" />
+    <view wx:else class="post-card__image post-card__image--generated">
+      <view class="post-card__media-label">VIDEO COVER</view>
+      <view class="post-card__media-play">▶</view>
+      <view class="post-card__media-heat">{{item.heat || 'LIVE'}}</view>
+    </view>
+  </view>
+  <view class="post-card__actions">
+    <button class="{{item.liked ? 'post-card__action active' : 'post-card__action'}}" bindtap="onLike">赞 {{item.likes}}</button>
+    <view class="post-card__action static">评 {{item.comments}}</view>
+    <button class="{{item.favorited ? 'post-card__action active' : 'post-card__action'}}" bindtap="onFavorite">藏 {{item.favorites}}</button>
+  </view>
+  <view class="post-card__comment">
+    <input value="{{commentText}}" placeholder="写一句复盘或建议" placeholder-class="post-card__placeholder" bindinput="onCommentInput" confirm-type="send" bindconfirm="onCommentConfirm" />
+    <button bindtap="onCommentConfirm">发送</button>
+  </view>
+</view>

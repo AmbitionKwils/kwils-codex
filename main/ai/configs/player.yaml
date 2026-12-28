@@ -1,0 +1,7 @@
+task: player
+arch: TODO
+dataset_root: datasets/processed/player
+epochs: 50
+batch_size: 8
+lr: 0.001
+export: [onnx, coreml]

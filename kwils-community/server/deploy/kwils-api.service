@@ -1,0 +1,16 @@
+[Unit]
+Description=Kwils API server
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/kwils/server
+# .env is loaded by the app itself (dotenv) from WorkingDirectory.
+ExecStart=/usr/bin/node dist/index.js
+Restart=always
+RestartSec=3
+# If node errors with "SQLite is experimental", change ExecStart to:
+#   ExecStart=/usr/bin/node --experimental-sqlite dist/index.js
+
+[Install]
+WantedBy=multi-user.target

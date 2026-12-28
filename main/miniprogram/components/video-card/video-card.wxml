@@ -1,0 +1,38 @@
+<view class="video-card">
+  <view class="video-card__thumb">
+    <image wx:if="{{item.tempThumbPath}}" src="{{item.tempThumbPath}}" mode="aspectFill" />
+    <view wx:else class="video-card__placeholder tone-{{coverTone}}">
+      <view class="video-card__court"></view>
+      <view class="video-card__cover-play">▶</view>
+      <text>{{item.scoreline || 'KWILS'}}</text>
+    </view>
+    <view class="video-card__scan">REC</view>
+    <view wx:if="{{item.isHighlight}}" class="video-card__badge">HIGHLIGHT</view>
+  </view>
+
+  <view class="video-card__body">
+    <view class="video-card__headline">
+      <view class="video-card__title">{{item.title}}</view>
+      <view class="video-card__intensity">{{item.intensity || 'MATCH'}}</view>
+    </view>
+    <view class="video-card__meta">{{item.courtName}}</view>
+    <view class="video-card__ai">{{aiStatus}}</view>
+    <view class="video-card__metric-row">
+      <view wx:for="{{item.metrics}}" wx:key="label" class="video-card__metric">
+        <text>{{item.value}}</text>
+        <view>{{item.label}}</view>
+      </view>
+      <view class="video-card__metric">
+        <text>{{durationLabel}}</text>
+        <view>时长</view>
+      </view>
+    </view>
+    <view class="video-card__tags">
+      <text wx:for="{{item.tags}}" wx:key="*this">{{item}}</text>
+    </view>
+    <view class="video-card__actions">
+      <button class="video-card__play" bindtap="onPlay">播放</button>
+      <button wx:if="{{showDelete}}" class="video-card__delete" bindtap="onDelete">删除</button>
+    </view>
+  </view>
+</view>

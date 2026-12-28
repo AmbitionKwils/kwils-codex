@@ -1,0 +1,78 @@
+<view class="page-quiet profile-page">
+  <view class="profile-card">
+    <view class="profile-top">
+      <view class="profile-avatar">{{avatarLetter}}<text></text></view>
+      <view class="profile-info">
+        <view class="profile-name">{{user.nickname}}</view>
+        <view class="profile-level">{{user.level}}</view>
+      </view>
+      <view class="profile-badge">{{user.badge || 'PRO MATCH'}}</view>
+    </view>
+    <view class="membership-card">
+      <view>
+        <view class="membership-card__label">{{user.membership || 'Kwils Pro'}}</view>
+        <view class="membership-card__title">AI Match Room</view>
+        <view class="membership-card__meta">有效期至 {{user.membershipUntil || '2026.12'}} · {{user.aiStatus || 'AI 正在分析 2 段回合'}}</view>
+      </view>
+      <view class="membership-card__score">{{user.formScore || 91}}</view>
+    </view>
+  </view>
+
+  <view class="cloud-panel">
+    <view class="cloud-panel__top">
+      <view>
+        <view class="cloud-panel__label">Cloud Space</view>
+        <view class="cloud-panel__value">{{cloudLabel}}</view>
+      </view>
+      <view class="cloud-panel__percent">{{cloudPercent}}%</view>
+    </view>
+    <view class="cloud-panel__bar"><view style="width: {{cloudPercent}}%;"></view></view>
+    <view class="cloud-panel__meta">高光、原片、AI 复盘会自动同步到你的云空间。</view>
+  </view>
+
+  <view class="career-card card">
+    <view class="career-title">我的羽毛球生涯档案</view>
+    <view class="career-text">Kwils 会把录像、高光、比赛、搭档、球馆和装备交流沉淀成长期档案。</view>
+    <view class="career-grid">
+      <view class="career-stat" wx:for="{{statCards}}" wx:key="label">
+        <view>{{item.value}}</view>
+        <text>{{item.label}}</text>
+      </view>
+    </view>
+    <view class="career-lines">
+      <view><text>常用搭档</text><view>{{user.partner}}</view></view>
+      <view><text>常去球馆</text><view>{{user.homeVenue}}</view></view>
+      <view><text>最佳表现</text><view>{{user.bestMoment}}</view></view>
+    </view>
+  </view>
+
+  <section-title title="我的录像" subtitle="最近进入你数字生涯的训练和比赛。" action-text="去录像" bind:action="goRecord" />
+  <view class="stack">
+    <video-card wx:for="{{recordings}}" wx:key="id" item="{{item}}" bind:play="playRecord" bind:delete="removeRecord" />
+    <empty-state wx:if="{{recordings.length === 0}}" title="还没有录像" text="完成一次录像后，它会成为你的生涯档案。" action-text="开始录像" bind:action="goRecord" />
+  </view>
+
+  <section-title title="我的帖子" subtitle="你发布的高光、复盘和球友交流。" action-text="去社区" bind:action="goCommunity" />
+  <view class="stack">
+    <post-card wx:for="{{myPosts}}" wx:key="id" item="{{item}}" bind:like="likePost" bind:favorite="favoritePost" bind:comment="commentPost" />
+    <empty-state wx:if="{{myPosts.length === 0}}" title="还没有发布帖子" text="把你的高光或训练问题发布到社区。" action-text="发布动态" bind:action="goCommunity" />
+  </view>
+
+  <section-title title="我的商品" subtitle="你发布的装备交流与转让信息。" action-text="去装备" bind:action="goGear" />
+  <view class="gear-strip">
+    <gear-card wx:for="{{myGear}}" wx:key="id" item="{{item}}" bind:favorite="favoriteGear" bind:detail="goGear" />
+  </view>
+  <empty-state wx:if="{{myGear.length === 0}}" title="还没有发布装备" text="发布一件真实使用过的装备，让球友更懂它适合谁。" action-text="发布装备" bind:action="goGear" />
+
+  <section-title title="我的收藏" subtitle="收藏的帖子和装备会集中在这里。" />
+  <view class="favorite-card card">
+    <view class="favorite-row">
+      <text>收藏帖子</text>
+      <view>{{favoritePosts.length}}</view>
+    </view>
+    <view class="favorite-row">
+      <text>收藏装备</text>
+      <view>{{favoriteGear.length}}</view>
+    </view>
+  </view>
+</view>

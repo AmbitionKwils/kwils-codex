@@ -1,0 +1,13 @@
+<view class="gear-card" bindtap="onDetail">
+  <view class="gear-card__image">
+    <image wx:if="{{item.image}}" src="{{item.image}}" mode="aspectFill" />
+    <view wx:else class="gear-card__placeholder">Kwils Gear</view>
+    <button catchtap="onFavorite" class="{{item.favorited ? 'gear-card__fav active' : 'gear-card__fav'}}">★</button>
+  </view>
+  <view class="gear-card__name">{{item.name}}</view>
+  <view class="gear-card__meta">{{item.category}} · {{item.condition}}</view>
+  <view class="gear-card__bottom">
+    <text>¥{{item.price}}</text>
+    <view>{{item.seller}}</view>
+  </view>
+</view>

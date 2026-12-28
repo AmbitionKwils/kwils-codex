@@ -1,0 +1,332 @@
+.home-page {
+  padding-bottom: 96rpx;
+}
+
+.home-hero {
+  position: relative;
+  overflow: hidden;
+  padding: 26rpx 0 22rpx;
+}
+
+.brand-row {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  margin-bottom: 42rpx;
+}
+
+.brand-mark {
+  display: flex;
+  width: 64rpx;
+  height: 64rpx;
+  align-items: center;
+  justify-content: center;
+  border-radius: 18rpx;
+  color: #050505;
+  background: linear-gradient(135deg, #B9FF4A 0%, #FFFFFF 100%);
+  font-size: 28rpx;
+  font-weight: 820;
+  box-shadow: 0 18rpx 44rpx rgba(185, 255, 74, 0.28);
+}
+
+.brand-name {
+  color: #F5F5F7;
+  font-size: 24rpx;
+  font-weight: 780;
+  letter-spacing: 0.34em;
+}
+
+.brand-kicker {
+  margin-top: 6rpx;
+  color: rgba(245, 245, 247, 0.52);
+  font-size: 17rpx;
+  font-weight: 760;
+  letter-spacing: 0.18em;
+}
+
+.member-pill {
+  margin-left: auto;
+  padding: 12rpx 18rpx;
+  border: 1rpx solid rgba(255, 255, 255, 0.22);
+  border-radius: 999rpx;
+  color: #F5F5F7;
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.22), rgba(185, 255, 74, 0.14));
+  font-size: 20rpx;
+  font-weight: 760;
+}
+
+.hero-layout {
+  display: flex;
+  flex-direction: column;
+  gap: 28rpx;
+}
+
+.home-slogan {
+  margin-top: 18rpx;
+  color: #F5F5F7;
+  font-size: 54rpx;
+  font-weight: 780;
+  line-height: 1.05;
+}
+
+.hero-actions {
+  display: flex;
+  gap: 16rpx;
+  margin-top: 36rpx;
+}
+
+.home-cta,
+.home-ghost {
+  width: 236rpx;
+}
+
+.hero-cover {
+  position: relative;
+  height: 384rpx;
+  overflow: hidden;
+  border: 1rpx solid rgba(255, 255, 255, 0.14);
+  border-radius: 34rpx;
+  background:
+    linear-gradient(128deg, rgba(185, 255, 74, 0.72), rgba(8, 8, 8, 0.1) 34%, rgba(255, 107, 41, 0.7) 100%),
+    linear-gradient(20deg, #111111, #292929);
+  box-shadow: 0 34rpx 90rpx rgba(0, 0, 0, 0.48);
+}
+
+.hero-cover::before {
+  position: absolute;
+  inset: 28rpx;
+  border: 2rpx solid rgba(255, 255, 255, 0.24);
+  border-radius: 24rpx;
+  content: "";
+}
+
+.hero-cover::after {
+  position: absolute;
+  right: -34rpx;
+  bottom: 28rpx;
+  width: 420rpx;
+  height: 122rpx;
+  transform: rotate(-13deg);
+  background: rgba(5, 5, 5, 0.72);
+  content: "";
+}
+
+.hero-cover__status {
+  position: absolute;
+  top: 44rpx;
+  left: 44rpx;
+  z-index: 1;
+  padding: 12rpx 16rpx;
+  border-radius: 999rpx;
+  color: #050505;
+  background: #FFFFFF;
+  font-size: 21rpx;
+  font-weight: 780;
+}
+
+.hero-cover__play {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  z-index: 1;
+  display: flex;
+  width: 96rpx;
+  height: 96rpx;
+  align-items: center;
+  justify-content: center;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  color: #050505;
+  background: #B9FF4A;
+  font-size: 34rpx;
+  font-weight: 900;
+  box-shadow: 0 20rpx 54rpx rgba(185, 255, 74, 0.36);
+}
+
+.hero-cover__score {
+  position: absolute;
+  right: 36rpx;
+  bottom: 66rpx;
+  z-index: 1;
+  color: #F5F5F7;
+  font-size: 84rpx;
+  font-weight: 900;
+  letter-spacing: 0;
+  line-height: 0.9;
+}
+
+.hero-cover__meta {
+  position: absolute;
+  right: 40rpx;
+  bottom: 28rpx;
+  z-index: 1;
+  color: rgba(245, 245, 247, 0.7);
+  font-size: 19rpx;
+  font-weight: 780;
+  letter-spacing: 0.16em;
+}
+
+.stats-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18rpx;
+  margin-top: 38rpx;
+}
+
+.stat-card {
+  min-height: 172rpx;
+  padding: 26rpx;
+  border: 1rpx solid rgba(255, 255, 255, 0.1);
+  border-radius: 24rpx;
+  background:
+    linear-gradient(145deg, rgba(255, 255, 255, 0.11), rgba(255, 255, 255, 0.035)),
+    #0B0B0B;
+}
+
+.stat-card__tag {
+  display: inline-flex;
+  padding: 6rpx 10rpx;
+  border-radius: 999rpx;
+  color: #050505;
+  background: #B9FF4A;
+  font-size: 17rpx;
+  font-weight: 840;
+}
+
+.stat-card__value {
+  margin-top: 18rpx;
+  color: #F5F5F7;
+  font-size: 46rpx;
+  font-weight: 880;
+  line-height: 1;
+}
+
+.stat-card__value text {
+  margin-left: 4rpx;
+  color: #A1A1AA;
+  font-size: 22rpx;
+  font-weight: 760;
+}
+
+.stat-card__label {
+  margin-top: 16rpx;
+  color: #A1A1AA;
+  font-size: 24rpx;
+}
+
+.cloud-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24rpx;
+  margin-top: 18rpx;
+  padding: 24rpx 26rpx;
+  border: 1rpx solid rgba(185, 255, 74, 0.24);
+  border-radius: 26rpx;
+  background:
+    linear-gradient(115deg, rgba(185, 255, 74, 0.16), rgba(255, 255, 255, 0.06) 48%, rgba(255, 107, 41, 0.12)),
+    rgba(255, 255, 255, 0.06);
+}
+
+.cloud-card__label {
+  color: rgba(245, 245, 247, 0.58);
+  font-size: 21rpx;
+  font-weight: 760;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.cloud-card__value {
+  margin-top: 10rpx;
+  color: #F5F5F7;
+  font-size: 30rpx;
+  font-weight: 820;
+}
+
+.cloud-card__right {
+  width: 260rpx;
+}
+
+.cloud-card__percent {
+  color: #B9FF4A;
+  font-size: 32rpx;
+  font-weight: 860;
+  text-align: right;
+}
+
+.cloud-card__bar {
+  height: 12rpx;
+  margin-top: 12rpx;
+  overflow: hidden;
+  border-radius: 999rpx;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.cloud-card__bar view {
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #B9FF4A, #FFFFFF);
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 18rpx;
+}
+
+.venue-list {
+  display: flex;
+  flex-direction: column;
+  gap: 18rpx;
+}
+
+.venue-card {
+  padding: 28rpx;
+  border: 1rpx solid rgba(255, 255, 255, 0.08);
+  border-radius: 24rpx;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.venue-card__top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20rpx;
+}
+
+.venue-card__name {
+  color: #F5F5F7;
+  font-size: 32rpx;
+  font-weight: 780;
+}
+
+.venue-card__meta,
+.venue-card__feature {
+  color: #A1A1AA;
+  font-size: 24rpx;
+  line-height: 1.5;
+}
+
+.venue-card__meta {
+  margin-top: 10rpx;
+}
+
+.venue-card__feature {
+  margin-top: 20rpx;
+}
+
+.venue-card__tag {
+  display: flex;
+  min-height: 42rpx;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  padding: 0 14rpx;
+  border-radius: 999rpx;
+  color: #050505;
+  background: #B9FF4A;
+  font-size: 20rpx;
+  font-weight: 800;
+  line-height: 1;
+  white-space: nowrap;
+}

@@ -1,0 +1,42 @@
+<view class="page-quiet community-page">
+  <view class="community-hero">
+    <view class="community-hero__kicker">KWILS CLUBHOUSE</view>
+    <view class="community-hero__title">把每一次高光，变成球友之间的连接。</view>
+    <view class="community-hero__text">视频封面、AI 复盘、场馆约球和装备经验都汇成一个高密度运动内容流。</view>
+    <view class="community-hero__strip">
+      <view><text>4.8K</text><view>高光热度</view></view>
+      <view><text>128</text><view>本周回合</view></view>
+      <view><text>AI</text><view>复盘在线</view></view>
+    </view>
+  </view>
+
+  <scroll-view class="category-scroll" scroll-x show-scrollbar="{{false}}">
+    <view class="category-row">
+      <button wx:for="{{categories}}" wx:key="*this" data-category="{{item}}" class="{{activeCategory === item ? 'chip chip-active' : 'chip'}}" bindtap="selectCategory">{{item}}</button>
+    </view>
+  </scroll-view>
+
+  <section-title title="球友动态" subtitle="发布高光、技术问题、装备体验或约球计划。" />
+  <view class="post-list">
+    <post-card wx:for="{{filteredPosts}}" wx:key="id" item="{{item}}" bind:like="likePost" bind:favorite="favoritePost" bind:comment="commentPost" />
+    <empty-state wx:if="{{filteredPosts.length === 0}}" title="这个分类还没有动态" text="发布第一条内容，让你的训练和高光成为社区关系的起点。" action-text="发布动态" bind:action="openComposer" />
+  </view>
+
+  <view wx:if="{{showComposer}}" class="modal-mask">
+    <view class="composer card">
+      <view class="composer__top">
+        <view class="composer__title">发布到 Kwils 社区</view>
+        <button bindtap="closeComposer">关闭</button>
+      </view>
+      <view class="form-label">分类</view>
+      <picker range="{{postCategories}}" value="{{categoryIndex}}" bindchange="onCategoryChange">
+        <view class="picker-field">{{newPost.category}}</view>
+      </picker>
+      <view class="form-label">标题</view>
+      <input class="field" value="{{newPost.title}}" placeholder="例如：这次防守反击终于打出来了" placeholder-class="placeholder" bindinput="onTitleInput" />
+      <view class="form-label">内容</view>
+      <textarea class="textarea" value="{{newPost.content}}" placeholder="写下这段录像、这次训练或这场比赛给你的发现" placeholder-class="placeholder" bindinput="onContentInput" />
+      <button class="primary-btn composer__submit" bindtap="submitPost">发布帖子</button>
+    </view>
+  </view>
+</view>

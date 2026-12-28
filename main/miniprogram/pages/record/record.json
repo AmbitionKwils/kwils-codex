@@ -1,0 +1,8 @@
+{
+  "navigationBarTitleText": "Kwils 录像",
+  "usingComponents": {
+    "section-title": "/components/section-title/section-title",
+    "video-card": "/components/video-card/video-card",
+    "empty-state": "/components/empty-state/empty-state"
+  }
+}

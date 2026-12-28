@@ -1,0 +1,346 @@
+import AVFoundation
+import AVKit
+import SwiftUI
+
+// ============================================================================
+// Kwils Player — 自有播放器(非系统外观)
+// 控制条 / 时间轴 / 标记轨 / 速率 / 清晰度 / 逐帧 / AB 循环 / PiP / 多机位切换。
+// 真实 AVPlayer 播放;无本地源时优雅降级展示时间轴与标记。
+// ============================================================================
+
+@MainActor
+@Observable
+final class KwilsPlayerModel {
+    let asset: RecordingAsset
+    var sources: [MediaPlaybackSource]
+    var currentSource: MediaPlaybackSource?
+
+    private(set) var player = AVPlayer()
+    var isPlaying = false
+    var current: TimeInterval = 0
+    var duration: TimeInterval
+    var rate: Float = 1.0
+    var hasPlayableSource: Bool
+
+    // AB 循环
+    var loopA: TimeInterval?
+    var loopB: TimeInterval?
+
+    private var timeObserver: Any?
+
+    init(asset: RecordingAsset, sources: [MediaPlaybackSource]) {
+        self.asset = asset
+        self.sources = sources
+        self.duration = asset.duration
+        let initialSource = sources.first(where: { $0.isDefault }) ?? sources.first
+        self.currentSource = initialSource
+        self.hasPlayableSource = asset.localURL != nil || initialSource != nil
+        configure()
+    }
+
+    private func configure() {
+        guard let url = playableURL() else { hasPlayableSource = false; return }
+        hasPlayableSource = true
+        let item = AVPlayerItem(url: url)
+        player.replaceCurrentItem(with: item)
+        timeObserver = player.addPeriodicTimeObserver(
+            forInterval: CMTime(seconds: 0.2, preferredTimescale: 600), queue: .main
+        ) { [weak self] time in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.current = time.seconds
+                if let b = self.loopB, let a = self.loopA, self.current >= b { self.seek(to: a) }
+                if let d = self.player.currentItem?.duration.seconds, d.isFinite, d > 0 { self.duration = d }
+            }
+        }
+    }
+
+    private func playableURL() -> URL? {
+        if let local = asset.localURL, FileManager.default.fileExists(atPath: local.path) { return local }
+        if let s = currentSource, let u = URL(string: s.url), u.scheme != nil { return u }
+        return nil
+    }
+
+    func togglePlay() {
+        guard hasPlayableSource else { return }
+        if isPlaying { player.pause() } else { player.playImmediately(atRate: rate) }
+        isPlaying.toggle()
+    }
+
+    func seek(to t: TimeInterval) {
+        let clamped = min(max(0, t), max(0, duration))
+        player.seek(to: CMTime(seconds: clamped, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+        current = clamped
+    }
+
+    func skip(_ delta: TimeInterval) { seek(to: current + delta) }
+
+    func stepFrames(_ frames: Int) {
+        player.pause(); isPlaying = false
+        if let item = player.currentItem, item.canStepForward || item.canStepBackward {
+            item.step(byCount: frames)
+        } else {
+            seek(to: current + Double(frames) / 30.0)
+        }
+    }
+
+    func setRate(_ r: Float) {
+        rate = r
+        if isPlaying { player.rate = r }
+    }
+
+    func switchAngle(to source: MediaPlaybackSource) {
+        currentSource = source
+        let wasPlaying = isPlaying
+        let t = current
+        configure()
+        seek(to: t)
+        if wasPlaying { player.playImmediately(atRate: rate); isPlaying = true }
+    }
+
+    func markA() { loopA = current }
+    func markB() { loopB = current }
+    func clearLoop() { loopA = nil; loopB = nil }
+
+    func teardown() {
+        if let timeObserver { player.removeTimeObserver(timeObserver); self.timeObserver = nil }
+        player.pause()
+    }
+}
+
+// MARK: - AVPlayerLayer 宿主
+
+private final class PlayerLayerUIView: UIView {
+    override class var layerClass: AnyClass { AVPlayerLayer.self }
+    var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
+}
+
+private struct PlayerSurface: UIViewRepresentable {
+    let player: AVPlayer
+    func makeUIView(context: Context) -> PlayerLayerUIView {
+        let v = PlayerLayerUIView()
+        v.playerLayer.player = player
+        v.playerLayer.videoGravity = .resizeAspect
+        v.backgroundColor = .black
+        return v
+    }
+    func updateUIView(_ uiView: PlayerLayerUIView, context: Context) {
+        uiView.playerLayer.player = player
+    }
+}
+
+// MARK: - 主视图
+
+struct KwilsPlayerView: View {
+    @Environment(MediaStore.self) private var media
+    @State private var model: KwilsPlayerModel
+    @State private var showControls = true
+    @State private var openEditor = false
+
+    init(asset: RecordingAsset, sources: [MediaPlaybackSource]) {
+        _model = State(initialValue: KwilsPlayerModel(asset: asset, sources: sources))
+    }
+
+    private var markers: [MediaMarker] { model.asset.markers.sorted { $0.time < $1.time } }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            videoArea
+            timelineArea
+            Spacer(minLength: 0)
+        }
+        .background(Brand.background.ignoresSafeArea())
+        .navigationTitle("Kwils 播放器")
+        .navigationBarTitleDisplayMode(.inline)
+        .onDisappear { model.teardown() }
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { openEditor = true } label: { Label("剪辑", systemImage: "slider.horizontal.below.rectangle") }
+            }
+        }
+        .navigationDestination(isPresented: $openEditor) {
+            KwilsEditorView(assetID: model.asset.id)
+        }
+    }
+
+    // MARK: 视频区
+    private var videoArea: some View {
+        ZStack {
+            Rectangle().fill(.black)
+            if model.hasPlayableSource {
+                PlayerSurface(player: model.player)
+            } else {
+                VStack(spacing: 8) {
+                    Image(systemName: "icloud.and.arrow.down").font(.largeTitle).foregroundStyle(.white.opacity(0.7))
+                    Text("源文件不在本机").font(.subheadline).foregroundStyle(.white.opacity(0.8))
+                    Text("时间轴与标记可预览;下载或同步后可播放").font(.caption2).foregroundStyle(.white.opacity(0.5))
+                }
+            }
+            VStack {
+                Spacer()
+                if showControls { controlBar.transition(.move(edge: .bottom).combined(with: .opacity)) }
+            }
+        }
+        .frame(height: 240)
+        .contentShape(Rectangle())
+        .onTapGesture { withAnimation(.snappy) { showControls.toggle() } }
+        .clipped()
+    }
+
+    private var controlBar: some View {
+        VStack(spacing: 8) {
+            // 进度条 + 标记点
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(.white.opacity(0.25)).frame(height: 4)
+                    Capsule().fill(Brand.lime).frame(width: progressWidth(geo.size.width), height: 4)
+                    ForEach(markers) { m in
+                        Circle().fill(color(for: m.kind)).frame(width: 7, height: 7)
+                            .offset(x: position(m.time, geo.size.width) - 3.5)
+                    }
+                    if let a = model.loopA {
+                        Rectangle().fill(Brand.cyanBrand.opacity(0.3))
+                            .frame(width: max(2, position(model.loopB ?? model.current, geo.size.width) - position(a, geo.size.width)), height: 10)
+                            .offset(x: position(a, geo.size.width))
+                    }
+                }
+                .contentShape(Rectangle())
+                .gesture(DragGesture(minimumDistance: 0).onChanged { v in
+                    let ratio = max(0, min(1, v.location.x / geo.size.width))
+                    model.seek(to: ratio * model.duration)
+                })
+            }
+            .frame(height: 12)
+
+            HStack(spacing: 16) {
+                Text(timeText(model.current)).font(.caption2.monospacedDigit()).foregroundStyle(.white)
+                Spacer()
+                Button { model.stepFrames(-1) } label: { Image(systemName: "backward.frame.fill") }
+                Button { model.skip(-5) } label: { Image(systemName: "gobackward.5") }
+                Button { model.togglePlay() } label: {
+                    Image(systemName: model.isPlaying ? "pause.circle.fill" : "play.circle.fill").font(.system(size: 38))
+                }
+                Button { model.skip(5) } label: { Image(systemName: "goforward.5") }
+                Button { model.stepFrames(1) } label: { Image(systemName: "forward.frame.fill") }
+                Spacer()
+                Text(timeText(model.duration)).font(.caption2.monospacedDigit()).foregroundStyle(.white)
+            }
+            .font(.title3)
+            .foregroundStyle(.white)
+            .buttonStyle(.plain)
+        }
+        .padding(12)
+        .background(LinearGradient(colors: [.clear, .black.opacity(0.65)], startPoint: .top, endPoint: .bottom))
+    }
+
+    // MARK: 时间轴 / 标记轨 / 工具
+    private var timelineArea: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack {
+                    speedMenu
+                    qualityMenu
+                    if model.sources.count > 1 { angleMenu }
+                    Spacer()
+                    pipButton
+                }
+                abLoopRow
+                markerList
+            }
+            .padding(16)
+        }
+    }
+
+    private var speedMenu: some View {
+        Menu {
+            ForEach([0.25, 0.5, 1.0, 1.5, 2.0, 3.0], id: \.self) { r in
+                Button("\(r, specifier: "%.2g")x") { model.setRate(Float(r)) }
+            }
+        } label: { pill(String(format: "%.2gx", Double(model.rate)), "speedometer") }
+    }
+
+    private var qualityMenu: some View {
+        Menu {
+            ForEach(model.sources) { s in
+                Button(s.qualityLabel) { model.switchAngle(to: s) }
+            }
+            if model.sources.isEmpty { Text("自动") }
+        } label: { pill(model.currentSource?.qualityLabel ?? "自动", "rectangle.on.rectangle") }
+    }
+
+    private var angleMenu: some View {
+        Menu {
+            ForEach(model.sources) { s in
+                Button(s.angleID ?? s.qualityLabel) { model.switchAngle(to: s) }
+            }
+        } label: { pill("机位", "camera.on.rectangle") }
+    }
+
+    /// 画中画:诚实标注「暂未开放」,不再显示一个点了没反应的假按钮。
+    /// 真实接入需要三件事同时到位,缺任何一件都会变成另一种假功能
+    /// (能进 PiP 但一退后台画面就停):
+    ///   1) 把 PlayerSurface 的 AVPlayerLayer 交给 AVPictureInPictureController 并接 delegate;
+    ///   2) 全局 AVAudioSession 切 .playback(会影响录制链路的音频会话,需连带回归 Capture);
+    ///   3) Info-{Debug,Release}.plist 增加 UIBackgroundModes=audio 能力(改变上架审核面)。
+    /// 模拟器不支持 PiP,以上只能真机人工验证;验证通过前保持此诚实占位。
+    private var pipButton: some View {
+        pill("画中画 · 暂未开放", "pip.enter")
+            .opacity(0.45)
+            .accessibilityLabel("画中画功能暂未开放")
+    }
+
+    private var abLoopRow: some View {
+        HStack(spacing: 8) {
+            Text("AB 循环").font(.caption.weight(.bold)).foregroundStyle(Brand.textSecondary)
+            Button("设 A") { model.markA() }.buttonStyle(.bordered)
+            Button("设 B") { model.markB() }.buttonStyle(.bordered)
+            Button("清除") { model.clearLoop() }.buttonStyle(.bordered)
+            Spacer()
+            if let a = model.loopA, let b = model.loopB {
+                Text("\(timeText(a)) – \(timeText(b))").font(.caption2.monospacedDigit()).foregroundStyle(Brand.cyanBrand)
+            }
+        }
+        .font(.caption)
+    }
+
+    private var markerList: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("标记 / 回合 / AI 事件 (\(markers.count))").font(.subheadline.weight(.heavy)).foregroundStyle(Brand.textPrimary)
+            if markers.isEmpty {
+                Text("暂无标记。录制时打的回合/比分/高光,以及 AI 事件都会显示在这里。")
+                    .font(.caption).foregroundStyle(Brand.textTertiary)
+            } else {
+                ForEach(markers) { m in
+                    Button { model.seek(to: m.time); if !model.isPlaying { model.togglePlay() } } label: {
+                        HStack(spacing: 10) {
+                            Circle().fill(color(for: m.kind)).frame(width: 8, height: 8)
+                            Text(m.label).font(.caption.weight(.semibold)).foregroundStyle(Brand.textPrimary)
+                            Spacer()
+                            Text(timeText(m.time)).font(.caption2.monospacedDigit()).foregroundStyle(Brand.textTertiary)
+                        }
+                        .padding(.vertical, 9).padding(.horizontal, 12)
+                        .background(Brand.surface, in: RoundedRectangle(cornerRadius: 12))
+                        .overlay { RoundedRectangle(cornerRadius: 12).stroke(Brand.hairline) }
+                    }.buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
+    // MARK: helpers
+    private func pill(_ text: String, _ icon: String) -> some View {
+        HStack(spacing: 5) { Image(systemName: icon); Text(text) }
+            .font(.caption.weight(.bold)).foregroundStyle(Brand.textPrimary)
+            .padding(.horizontal, 12).padding(.vertical, 8)
+            .background(Brand.surface, in: Capsule()).overlay { Capsule().stroke(Brand.hairline) }
+    }
+    private func progressWidth(_ w: CGFloat) -> CGFloat { model.duration > 0 ? w * CGFloat(model.current / model.duration) : 0 }
+    private func position(_ t: TimeInterval, _ w: CGFloat) -> CGFloat { model.duration > 0 ? w * CGFloat(t / model.duration) : 0 }
+    private func timeText(_ t: TimeInterval) -> String { let s = max(0, Int(t.rounded())); return String(format: "%02d:%02d", s/60, s%60) }
+    private func color(for kind: MediaMarker.Kind) -> Color {
+        switch kind {
+        case .highlight: Brand.lime; case .score: Brand.danger; case .aiEvent: Brand.cyanBrand
+        case .rallyStart, .rallyEnd: Brand.sport; case .fault: Brand.danger; default: Brand.teal
+        }
+    }
+}

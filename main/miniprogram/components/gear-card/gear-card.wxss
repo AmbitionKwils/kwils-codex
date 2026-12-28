@@ -1,0 +1,84 @@
+.gear-card {
+  overflow: hidden;
+  border: 1rpx solid rgba(255, 255, 255, 0.08);
+  border-radius: 24rpx;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.gear-card__image {
+  position: relative;
+  height: 260rpx;
+  overflow: hidden;
+  background: #111111;
+}
+
+.gear-card__image image,
+.gear-card__placeholder {
+  width: 100%;
+  height: 100%;
+}
+
+.gear-card__placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: rgba(245, 245, 247, 0.72);
+  background:
+    radial-gradient(circle at 28% 22%, rgba(185, 255, 74, 0.2), transparent 34%),
+    linear-gradient(135deg, #18181B, #0B0B0C);
+  font-size: 26rpx;
+  font-weight: 780;
+  letter-spacing: 0.08em;
+}
+
+.gear-card__fav {
+  position: absolute;
+  top: 16rpx;
+  right: 16rpx;
+  display: flex;
+  width: 58rpx;
+  height: 58rpx;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  color: #F5F5F7;
+  background: rgba(0, 0, 0, 0.42);
+  font-size: 26rpx;
+}
+
+.gear-card__fav.active {
+  color: #050505;
+  background: #B9FF4A;
+}
+
+.gear-card__name {
+  padding: 22rpx 22rpx 0;
+  color: #F5F5F7;
+  font-size: 29rpx;
+  font-weight: 760;
+  line-height: 1.25;
+}
+
+.gear-card__meta {
+  padding: 10rpx 22rpx 0;
+  color: #A1A1AA;
+  font-size: 22rpx;
+}
+
+.gear-card__bottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 22rpx;
+}
+
+.gear-card__bottom text {
+  color: #B9FF4A;
+  font-size: 34rpx;
+  font-weight: 820;
+}
+
+.gear-card__bottom view {
+  color: #A1A1AA;
+  font-size: 22rpx;
+}

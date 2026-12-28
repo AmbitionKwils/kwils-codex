@@ -1,0 +1,8 @@
+{
+  "navigationBarTitleText": "Kwils 装备",
+  "usingComponents": {
+    "section-title": "/components/section-title/section-title",
+    "gear-card": "/components/gear-card/gear-card",
+    "empty-state": "/components/empty-state/empty-state"
+  }
+}

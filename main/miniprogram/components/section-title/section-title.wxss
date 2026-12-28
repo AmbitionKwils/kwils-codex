@@ -1,0 +1,28 @@
+.section-title {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 24rpx;
+  margin: 52rpx 0 22rpx;
+}
+
+.section-title__main {
+  color: #F5F5F7;
+  font-size: 34rpx;
+  font-weight: 780;
+  line-height: 1.18;
+}
+
+.section-title__sub {
+  margin-top: 10rpx;
+  color: #A1A1AA;
+  font-size: 24rpx;
+  line-height: 1.45;
+}
+
+.section-title__action {
+  flex: 0 0 auto;
+  color: #B9FF4A;
+  font-size: 24rpx;
+  font-weight: 720;
+}
