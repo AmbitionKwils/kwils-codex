@@ -1,0 +1,58 @@
+{
+  "schema_version": "kwils-ai-eval-pred-v1",
+  "dataset_id": "synthetic_badminton_eval_v1",
+  "is_synthetic": true,
+  "model_name": "synthetic_heuristic_fixture",
+  "model_version": "0.1.0-synthetic",
+  "warning": "本文件为人工构造的模拟预测输出（非真实模型推理结果），仅用于演示评测管线对漏检、误切、切碎与重复高光候选的量化能力。",
+  "sessions": [
+    {
+      "session_id": "synthetic_singles_01",
+      "match_type": "singles",
+      "rallies": [
+        {"rally_id": "p1", "start_time": 10.4, "end_time": 23.6, "confidence": 0.91},
+        {"rally_id": "p2", "start_time": 37.5, "end_time": 48.6, "confidence": 0.88},
+        {"rally_id": "p3", "start_time": 62.8, "end_time": 85.2, "confidence": 0.94},
+        {"rally_id": "p4", "start_time": 101.2, "end_time": 112.5, "confidence": 0.85},
+        {"rally_id": "p5", "start_time": 126.5, "end_time": 143.2, "confidence": 0.90},
+        {"rally_id": "p6", "start_time": 185.0, "end_time": 207.0, "confidence": 0.92},
+        {"rally_id": "p7", "start_time": 212.0, "end_time": 220.0, "confidence": 0.62},
+        {"rally_id": "p8", "start_time": 248.6, "end_time": 265.4, "confidence": 0.89},
+        {"rally_id": "p9", "start_time": 282.5, "end_time": 303.8, "confidence": 0.93}
+      ],
+      "highlights": [
+        {"start_time": 18.0, "end_time": 25.5, "highlight_type": "杀球", "confidence": 0.94, "ai_recommended": true},
+        {"start_time": 66.0, "end_time": 86.5, "highlight_type": "长回合", "confidence": 0.91, "ai_recommended": true},
+        {"start_time": 293.0, "end_time": 305.0, "highlight_type": "关键分", "confidence": 0.88, "ai_recommended": true},
+        {"start_time": 198.0, "end_time": 208.5, "highlight_type": "救球", "confidence": 0.83, "ai_recommended": true},
+        {"start_time": 40.0, "end_time": 49.0, "highlight_type": "杀球", "confidence": 0.79, "ai_recommended": true},
+        {"start_time": 136.0, "end_time": 145.0, "highlight_type": "网前", "confidence": 0.74, "ai_recommended": true},
+        {"start_time": 257.0, "end_time": 267.0, "highlight_type": "杀球", "confidence": 0.71, "ai_recommended": true}
+      ]
+    },
+    {
+      "session_id": "synthetic_doubles_01",
+      "match_type": "doubles",
+      "rallies": [
+        {"rally_id": "p1", "start_time": 12.5, "end_time": 23.8, "confidence": 0.90},
+        {"rally_id": "p2", "start_time": 36.4, "end_time": 49.5, "confidence": 0.89},
+        {"rally_id": "p3a", "start_time": 66.0, "end_time": 71.0, "confidence": 0.67},
+        {"rally_id": "p3b", "start_time": 73.0, "end_time": 78.0, "confidence": 0.65},
+        {"rally_id": "p4", "start_time": 92.6, "end_time": 113.4, "confidence": 0.95},
+        {"rally_id": "p5", "start_time": 129.4, "end_time": 140.2, "confidence": 0.86},
+        {"rally_id": "p6", "start_time": 154.8, "end_time": 167.4, "confidence": 0.88},
+        {"rally_id": "p7", "start_time": 184.5, "end_time": 201.5, "confidence": 0.91},
+        {"rally_id": "p9", "start_time": 243.0, "end_time": 263.2, "confidence": 0.92},
+        {"rally_id": "p10", "start_time": 280.5, "end_time": 295.4, "confidence": 0.90}
+      ],
+      "highlights": [
+        {"start_time": 17.0, "end_time": 25.0, "highlight_type": "杀球", "confidence": 0.95, "ai_recommended": true},
+        {"start_time": 96.0, "end_time": 114.5, "highlight_type": "长回合", "confidence": 0.92, "ai_recommended": true},
+        {"start_time": 97.0, "end_time": 114.0, "highlight_type": "长回合", "confidence": 0.87, "ai_recommended": true},
+        {"start_time": 253.0, "end_time": 265.0, "highlight_type": "杀球", "confidence": 0.84, "ai_recommended": true},
+        {"start_time": 287.0, "end_time": 297.0, "highlight_type": "关键分", "confidence": 0.81, "ai_recommended": true},
+        {"start_time": 159.0, "end_time": 169.0, "highlight_type": "网前", "confidence": 0.76, "ai_recommended": true}
+      ]
+    }
+  ]
+}
