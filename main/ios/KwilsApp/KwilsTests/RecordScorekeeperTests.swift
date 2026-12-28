@@ -492,21 +492,56 @@ final class RecordScorekeeperTests: XCTestCase {
 
     // MARK: - Helpers
 
-    private func advance(_ viewModel: RecordScoreViewModel, home: Int, away: Int) {
-        for _ in 0..<home {
-            _ = viewModel.tapScore(for: .home)
-        }
-        for _ in 0..<away {
-            _ = viewModel.tapScore(for: .away)
+    private func advance(
+        _ viewModel: RecordScoreViewModel,
+        home: Int,
+        away: Int,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
+        var remainingHome = home
+        var remainingAway = away
+        while remainingHome > 0 || remainingAway > 0 {
+            let nextSide: MatchSide
+            if remainingHome > 0 && remainingAway > 0 {
+                let current = viewModel.snapshot.displayGameScore
+                nextSide = current.home <= current.away ? .home : .away
+            } else if remainingHome > 0 {
+                nextSide = .home
+            } else {
+                nextSide = .away
+            }
+
+            let mutation = viewModel.tapScore(for: nextSide)
+            XCTAssertNotNil(mutation, "Expected point for \(nextSide) to be recorded", file: file, line: line)
+            if nextSide == .home {
+                remainingHome -= 1
+            } else {
+                remainingAway -= 1
+            }
         }
     }
 
     private func scoreEngine(_ engine: inout BWFScoreEngine, home: Int, away: Int) throws {
-        for _ in 0..<home {
-            _ = try engine.recordPoint(for: .home)
-        }
-        for _ in 0..<away {
-            _ = try engine.recordPoint(for: .away)
+        var remainingHome = home
+        var remainingAway = away
+        while remainingHome > 0 || remainingAway > 0 {
+            let nextSide: MatchSide
+            if remainingHome > 0 && remainingAway > 0 {
+                let current = engine.snapshot.displayGameScore
+                nextSide = current.home <= current.away ? .home : .away
+            } else if remainingHome > 0 {
+                nextSide = .home
+            } else {
+                nextSide = .away
+            }
+
+            _ = try engine.recordPoint(for: nextSide)
+            if nextSide == .home {
+                remainingHome -= 1
+            } else {
+                remainingAway -= 1
+            }
         }
     }
 }
