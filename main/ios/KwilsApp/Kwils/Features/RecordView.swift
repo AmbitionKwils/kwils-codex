@@ -56,7 +56,8 @@ final class LocalMediaRepository {
         courtName: String,
         motionReport: MotionReport?,
         liveMarkers: [LiveMarker],
-        audioStatus: CaptureAudioStatus = .withAudio
+        audioStatus: CaptureAudioStatus = .withAudio,
+        scoreline: String? = nil
     ) async throws -> Recording {
         guard
             FileManager.default.fileExists(atPath: fileURL.path),
@@ -90,6 +91,11 @@ final class LocalMediaRepository {
                 RecordingMarker(second: $0.second, kind: $0.kind)
             }
         )
+        if let trimmedScoreline = scoreline?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !trimmedScoreline.isEmpty,
+           let index = store.snapshot.recordings.firstIndex(where: { $0.id == recordingID }) {
+            store.snapshot.recordings[index].scoreline = trimmedScoreline
+        }
         await store.generateCover(for: recordingID)
         media.bridgeRecordings(store.recordings)
 
@@ -327,6 +333,10 @@ final class CaptureCoordinator {
     private let preflightService = CapturePreflightService()
 
     private var repository: LocalMediaRepository?
+    private var activeScoreSessionID: UUID?
+    private var activeScoreEvents: [SessionEvent] = []
+    private var activeScoreline: String?
+    private var scoreCheckpointTask: Task<Void, Never>?
 
     init(
         permissionService: CapturePermissionService,
@@ -395,6 +405,9 @@ final class CaptureCoordinator {
         )
         let segmentURL = try await sessionManager.reserveNextSegment(cameraId: primaryCameraID)
         let exportURL = try await sessionManager.exportURL()
+        activeScoreSessionID = session.id
+        activeScoreEvents = []
+        activeScoreline = nil
         captureEngine.perceptionCoordinator.beginSession(id: session.id, cameraID: primaryCameraID)
         do {
             try recordingEngine.startRecording(segmentURL: segmentURL, exportURL: exportURL)
@@ -444,8 +457,41 @@ final class CaptureCoordinator {
     }
 
     func abandonActiveSession() async {
+        scoreCheckpointTask?.cancel()
+        scoreCheckpointTask = nil
+        activeScoreSessionID = nil
+        activeScoreEvents = []
+        activeScoreline = nil
         try? await sessionManager.markInterrupted()
         captureEngine.perceptionCoordinator.cancelSession()
+    }
+
+    func recordScoreEvents(
+        _ events: [SessionEvent],
+        scoreline: String?,
+        for sessionID: UUID,
+        at elapsed: SessionTimelineTimestamp
+    ) {
+        activeScoreSessionID = sessionID
+        activeScoreEvents = events
+        activeScoreline = scoreline
+        let checkpoint = RecordScoreSessionEventMerger.makeLiveCheckpoint(
+            sessionID: sessionID,
+            elapsed: elapsed,
+            scoreEvents: events,
+            scoreline: scoreline
+        )
+        let previousTask = scoreCheckpointTask
+        let manager = sessionManager
+        scoreCheckpointTask = Task {
+            await previousTask?.value
+            guard !Task.isCancelled else { return }
+            let encoder = JSONEncoder()
+            encoder.dateEncodingStrategy = .iso8601
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+            guard let data = try? encoder.encode(checkpoint) else { return }
+            _ = try? await manager.writeAnalysisData(data, sessionID: sessionID)
+        }
     }
 
     func recordManualHighlight(at timestamp: SessionTimelineTimestamp) {
@@ -466,12 +512,32 @@ final class CaptureCoordinator {
         courtName: String,
         motionReport: MotionReport?,
         liveMarkers: [LiveMarker],
-        audioStatus: CaptureAudioStatus = .withAudio
+        audioStatus: CaptureAudioStatus = .withAudio,
+        scoreEvents: [SessionEvent] = [],
+        scoreline: String? = nil
     ) async throws -> CaptureSaveResult {
         guard let repository else {
             throw RecordPersistenceError.recordMissing
         }
+        await scoreCheckpointTask?.value
+        scoreCheckpointTask = nil
         let activeSession = await sessionManager.currentSession()
+        let resolvedScoreEvents: [SessionEvent]
+        if !scoreEvents.isEmpty {
+            resolvedScoreEvents = scoreEvents
+        } else if let activeSession, activeSession.id == activeScoreSessionID {
+            resolvedScoreEvents = activeScoreEvents
+        } else {
+            resolvedScoreEvents = []
+        }
+        let resolvedScoreline: String?
+        if let scoreline {
+            resolvedScoreline = scoreline
+        } else if let activeSession, activeSession.id == activeScoreSessionID {
+            resolvedScoreline = activeScoreline
+        } else {
+            resolvedScoreline = nil
+        }
         let recordedAudioStatus: CaptureAudioStatus
         if let activeSession {
             recordedAudioStatus = activeSession.isSilentRecording
@@ -486,11 +552,21 @@ final class CaptureCoordinator {
             courtName: courtName,
             motionReport: motionReport,
             liveMarkers: liveMarkers,
-            audioStatus: recordedAudioStatus
+            audioStatus: recordedAudioStatus,
+            scoreline: resolvedScoreline
         )
         analysisPersistenceMessage = nil
-        if let analysis = await captureEngine.perceptionCoordinator.finishAnalysis(
-            duration: SessionTimelineTimestamp(seconds: TimeInterval(durationSeconds))
+        let durationTimestamp = SessionTimelineTimestamp(seconds: TimeInterval(durationSeconds))
+        let baseAnalysis = await captureEngine.perceptionCoordinator.finishAnalysis(
+            duration: durationTimestamp
+        )
+        let targetSessionID = baseAnalysis?.sessionId ?? activeSession?.id ?? UUID()
+        if let analysis = RecordScoreSessionEventMerger.merge(
+            baseAnalysis: baseAnalysis,
+            sessionID: targetSessionID,
+            duration: durationTimestamp,
+            scoreEvents: resolvedScoreEvents,
+            scoreline: resolvedScoreline
         ) {
             do {
                 let encoder = JSONEncoder()
@@ -502,6 +578,9 @@ final class CaptureCoordinator {
                 analysisPersistenceMessage = "AI 分析记录保存失败；本地录像不受影响。"
             }
         }
+        activeScoreSessionID = nil
+        activeScoreEvents = []
+        activeScoreline = nil
         let session = try await sessionManager.markSaved(
             playbackURL: url,
             duration: TimeInterval(durationSeconds),
@@ -552,6 +631,7 @@ final class RecordViewModel: ObservableObject {
     @Published var calibrationDraft: CourtCalibrationDraft?
 
     let coordinator: CaptureCoordinator
+    let scoreViewModel: RecordScoreViewModel
 
     var previewSession: AVCaptureSession { coordinator.captureEngine.session }
     var activeStateMessage: String? { coordinator.captureEngine.interruptionMessage }
@@ -561,6 +641,20 @@ final class RecordViewModel: ObservableObject {
     var audioSettingsSummary: String { audioStatus.settingsLabel }
     var videoFallbackPillLabel: String? { videoFormatFallbackReason?.pillLabel }
     var videoFallbackSettingsSummary: String? { videoFormatFallbackReason?.displayText }
+    var scoreSettingsSummary: String {
+        let p = scoreViewModel.presentation
+        return "\(p.gameTitle) \(p.currentScoreText)（局分 \(p.gamesScoreText) · \(p.compactRulesText)）"
+    }
+    var shouldShowScoreOverlay: Bool {
+        switch state {
+        case .ready, .recording, .paused, .saved:
+            return true
+        case .preparing, .finishing:
+            return scoreViewModel.activeSessionID != nil || scoreViewModel.hasActiveMatchProgress
+        case .idle, .requestingPermission, .interrupted, .failed:
+            return false
+        }
+    }
     var canOpenSettingsFromSheet: Bool {
         showOpenSettingsAction || audioStatus.reason == .permissionDenied
     }
@@ -599,7 +693,8 @@ final class RecordViewModel: ObservableObject {
         onSessionStarted: @escaping (UUID, CaptureContext) -> Void = { _, _ in },
         onSessionSaved: @escaping (CaptureSessionReference) -> Void = { _ in },
         recorder: CameraRecorder? = nil,
-        sessionManager: RecordingSessionManager? = nil
+        sessionManager: RecordingSessionManager? = nil,
+        scoreViewModel: RecordScoreViewModel? = nil
     ) {
         self.captureContext = captureContext
         self.captureAccessToken = captureAccessToken
@@ -626,12 +721,28 @@ final class RecordViewModel: ObservableObject {
 #endif
         let resolvedRecorder = recorder ?? CameraRecorder(mode: mode)
         let captureEngine = CaptureEngine(recorder: resolvedRecorder)
-        coordinator = CaptureCoordinator(
+        let resolvedCoordinator = CaptureCoordinator(
             permissionService: CapturePermissionService(),
             captureEngine: captureEngine,
             recordingEngine: RecordingEngine(recorder: resolvedRecorder),
             sessionManager: sessionManager ?? RecordingSessionManager()
         )
+        coordinator = resolvedCoordinator
+        let resolvedScoreViewModel = scoreViewModel ?? RecordScoreViewModel()
+        resolvedScoreViewModel.onSessionEventsUpdated = { [weak resolvedCoordinator] sessionID, events, scoreline, elapsed in
+            resolvedCoordinator?.recordScoreEvents(
+                events,
+                scoreline: scoreline,
+                for: sessionID,
+                at: elapsed
+            )
+        }
+        self.scoreViewModel = resolvedScoreViewModel
+        resolvedScoreViewModel.objectWillChange
+            .sink { [weak self] _ in
+                self?.objectWillChange.send()
+            }
+            .store(in: &cancellables)
         let poseAvailable = self.featureFlags.isEnabled(.poseOverlay)
         aiTools.serviceState = poseAvailable ? .ready : .unavailable("AI 功能尚未通过发布开关")
         aiTools.shuttleTrackingAvailable = self.featureFlags.isEnabled(.shuttleTracking)
@@ -705,6 +816,7 @@ final class RecordViewModel: ObservableObject {
     func retryPreparation() {
         Task { @MainActor [weak self] in
             guard let self else { return }
+            self.scoreViewModel.abandonRecordingSession()
             await self.coordinator.abandonActiveSession()
             self.showOpenSettingsAction = false
             self.lastAnnouncedDegradationNotice = nil
@@ -733,6 +845,7 @@ final class RecordViewModel: ObservableObject {
                         _ = try await validateCaptureAccess(context, self.captureAccessToken)
                     }
                     let result = try await self.coordinator.startRecording(context: self.captureContext)
+                    self.scoreViewModel.bindRecordingSession(sessionID: result.session.id)
                     if let context = self.captureContext {
                         self.onSessionStarted(result.session.id, context)
                     }
@@ -740,6 +853,7 @@ final class RecordViewModel: ObservableObject {
                         self.presentBanner(startBanner)
                     }
                 } catch {
+                    self.scoreViewModel.abandonRecordingSession()
                     await self.coordinator.abandonActiveSession()
                     self.fail(error.localizedDescription)
                 }
@@ -768,15 +882,23 @@ final class RecordViewModel: ObservableObject {
             transition(to: .preparing)
             Task { @MainActor [weak self] in
                 guard let self else { return }
-                do { try await self.coordinator.pauseRecording() }
-                catch { self.fail(error.localizedDescription) }
+                do {
+                    try await self.coordinator.pauseRecording()
+                    self.scoreViewModel.pauseRecordingSession()
+                } catch {
+                    self.fail(error.localizedDescription)
+                }
             }
         case .paused:
             transition(to: .preparing)
             Task { @MainActor [weak self] in
                 guard let self else { return }
-                do { try await self.coordinator.resumeRecording() }
-                catch { self.fail(error.localizedDescription) }
+                do {
+                    try await self.coordinator.resumeRecording()
+                    self.scoreViewModel.resumeRecordingSession()
+                } catch {
+                    self.fail(error.localizedDescription)
+                }
             }
         default:
             break
@@ -1163,6 +1285,7 @@ final class RecordViewModel: ObservableObject {
         let duration = elapsedSeconds
         let motionReport = coordinator.captureEngine.recorder.lastMotionReport
         let liveMarkers = coordinator.captureEngine.recorder.liveMarkers
+        let finalizedScore = scoreViewModel.finalizeRecordingSession()
 
         do {
             let result = try await coordinator.saveFinishedRecording(
@@ -1171,7 +1294,9 @@ final class RecordViewModel: ObservableObject {
                 courtName: captureContext?.courtId == nil ? "Kwils Record" : "Arena Court",
                 motionReport: motionReport,
                 liveMarkers: liveMarkers,
-                audioStatus: audioStatus
+                audioStatus: audioStatus,
+                scoreEvents: finalizedScore.events,
+                scoreline: finalizedScore.scoreline
             )
             awaitingSave = false
             latestRecording = result.recording
@@ -1507,6 +1632,7 @@ struct RecordView: View {
             formatLabel: viewModel.formatAndFPSLabel(),
             videoFallbackLabel: viewModel.videoFallbackSettingsSummary,
             audioLabel: viewModel.audioSettingsSummary,
+            scoreLabel: viewModel.scoreSettingsSummary,
             orientationLabel: viewModel.orientationSummary,
             networkLabel: viewModel.networkSummary,
             batteryLabel: viewModel.batterySummary,
@@ -1593,7 +1719,15 @@ private struct RecordMainLayout: View {
                 RecordBanner(message: bannerMessage)
                     .padding(.top, 12)
             }
-            Spacer()
+            Spacer(minLength: Space.xs)
+            if viewModel.shouldShowScoreOverlay {
+                RecordScoreOverlayView(
+                    viewModel: viewModel.scoreViewModel,
+                    elapsedSeconds: viewModel.elapsedSeconds,
+                    isRecordingActive: viewModel.state == .recording || viewModel.state == .paused
+                )
+                .padding(.bottom, Space.sm)
+            }
             RecordSideToolArea(viewModel: viewModel)
             RecordBottomDock(viewModel: viewModel, onPlayback: onPlayback, onOpenReplay: onOpenReplay)
         }
@@ -2351,6 +2485,7 @@ private struct RecordSettingsSheet: View {
     let formatLabel: String
     let videoFallbackLabel: String?
     let audioLabel: String
+    let scoreLabel: String
     let orientationLabel: String
     let networkLabel: String
     let batteryLabel: String
@@ -2363,6 +2498,7 @@ private struct RecordSettingsSheet: View {
             List {
                 Section("当前状态") {
                     settingsRow("录像状态", stateLabel)
+                    settingsRow("比赛记分", scoreLabel)
                     settingsRow("分辨率", formatLabel)
                     if let videoFallbackLabel {
                         settingsRow("帧率回退", videoFallbackLabel)
