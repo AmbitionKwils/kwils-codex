@@ -154,7 +154,6 @@ final class CameraRecorder: NSObject, ObservableObject, @unchecked Sendable {
         case cameraUnavailable
         case inputUnavailable
         case outputUnavailable
-        case microphoneUnavailable
     }
 
     private enum PendingStopAction {
@@ -192,6 +191,9 @@ final class CameraRecorder: NSObject, ObservableObject, @unchecked Sendable {
     @Published var liveMarkers: [LiveMarker] = []
     @Published var bodyPoseSegments: [PoseSegment] = []
     @Published var activeFormatLabel = "--"
+    @Published private(set) var audioStatus: CaptureAudioStatus = .withAudio
+    @Published private(set) var activeVideoProfile: CaptureVideoProfileMetadata?
+    @Published private(set) var videoFormatFallbackReason: CaptureVideoFallbackReason?
     @Published var exposureLocked = false
     @Published var whiteBalanceLocked = false
     @Published var zoomFactor: CGFloat = 1
@@ -217,6 +219,9 @@ final class CameraRecorder: NSObject, ObservableObject, @unchecked Sendable {
     private let motionLock = NSLock()
     private let orientationLock = NSLock()
     private let operatingMode: OperatingMode
+    private let targetVideoProfile: CaptureVideoTargetProfile
+    private var simulatedAudioStatus: CaptureAudioStatus = .withAudio
+    private var simulatedVideoProfile: CaptureVideoProfileMetadata?
 
     private var currentVideoInput: AVCaptureDeviceInput?
     private var activeVideoDevice: AVCaptureDevice?
@@ -253,11 +258,13 @@ final class CameraRecorder: NSObject, ObservableObject, @unchecked Sendable {
 
     init(
         mode: OperatingMode = .live,
+        targetVideoProfile: CaptureVideoTargetProfile = .badmintonDefault1080p60,
         perceptionCoordinator: PerceptionCoordinator = PerceptionCoordinator(),
         courtRegionProvider: any CourtRegionProviding = VisionCourtRegionProvider(),
         personRegionProvider: any PersonRegionProviding = VisionPersonRegionProvider()
     ) {
         operatingMode = mode
+        self.targetVideoProfile = targetVideoProfile
         self.perceptionCoordinator = perceptionCoordinator
         self.courtRegionProvider = courtRegionProvider
         self.personRegionProvider = personRegionProvider
@@ -267,6 +274,26 @@ final class CameraRecorder: NSObject, ObservableObject, @unchecked Sendable {
                 self?.applyPerceptionOverlay(overlay)
             }
         }
+    }
+
+    func configureSimulatedEnvironment(
+        audioStatus: CaptureAudioStatus = .withAudio,
+        videoProfile: CaptureVideoProfileMetadata? = nil
+    ) {
+        guard isSimulatedUITest else { return }
+        simulatedAudioStatus = audioStatus
+        simulatedVideoProfile = videoProfile
+        self.audioStatus = audioStatus
+        let resolvedProfile = videoProfile ?? CaptureVideoProfileMetadata(
+            width: targetVideoProfile.width,
+            height: targetVideoProfile.height,
+            targetFPS: targetVideoProfile.preferredFPS,
+            actualFPS: targetVideoProfile.preferredFPS,
+            fallbackReason: nil
+        )
+        activeVideoProfile = resolvedProfile
+        videoFormatFallbackReason = resolvedProfile.fallbackReason
+        activeFormatLabel = resolvedProfile.formatSummary
     }
 
     deinit {
@@ -305,11 +332,8 @@ final class CameraRecorder: NSObject, ObservableObject, @unchecked Sendable {
             }
             self.requestPermission(for: .audio) { [weak self] microphoneGranted in
                 guard let self else { return }
-                guard microphoneGranted else {
-                    DispatchQueue.main.async {
-                        self.state = .denied("麦克风权限未授权，请在系统设置中允许 Kwils 使用麦克风。")
-                    }
-                    return
+                if !microphoneGranted {
+                    Self.logger.info("Microphone permission denied; proceeding with silent video capture")
                 }
                 DispatchQueue.main.async {
                     self.discoverSlots()
@@ -317,7 +341,7 @@ final class CameraRecorder: NSObject, ObservableObject, @unchecked Sendable {
                         self.state = .failed("没有找到可用摄像头。")
                         return
                     }
-                    self.configure(slot: slot)
+                    self.configure(slot: slot, microphoneAuthorized: microphoneGranted)
                 }
             }
         }
@@ -331,6 +355,17 @@ final class CameraRecorder: NSObject, ObservableObject, @unchecked Sendable {
         guard isConfiguredFlag else {
             prepare()
             return
+        }
+        if !isCaptureActive, state != .configuring {
+            let microphoneAuthorized = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
+            if CaptureAudioStatus.shouldReconfigureForAuthorizationChange(
+                currentStatus: audioStatus,
+                microphoneAuthorized: microphoneAuthorized
+            ), let slot = availableSlots.first(where: { $0.id == activeSlotID }) ?? preferredSlot() {
+                Self.logger.info("Microphone authorization changed while idle; reconfiguring capture session")
+                configure(slot: slot, microphoneAuthorized: microphoneAuthorized)
+                return
+            }
         }
         sessionQueue.async { [weak self] in
             guard let self, !self.session.isRunning else { return }
@@ -829,7 +864,7 @@ final class CameraRecorder: NSObject, ObservableObject, @unchecked Sendable {
         guard let videoTrack = composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid) else {
             return nil
         }
-        let audioTrack = composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid)
+        var audioTrack: AVMutableCompositionTrack?
         var cursor = CMTime.zero
         var preferredTransform = CGAffineTransform.identity
         do {
@@ -841,8 +876,16 @@ final class CameraRecorder: NSObject, ObservableObject, @unchecked Sendable {
                     try videoTrack.insertTimeRange(CMTimeRange(start: .zero, duration: duration), of: sourceVideo, at: cursor)
                     if cursor == .zero { preferredTransform = try await sourceVideo.load(.preferredTransform) }
                 }
-                if let sourceAudio = try await asset.loadTracks(withMediaType: .audio).first, let audioTrack {
-                    try audioTrack.insertTimeRange(CMTimeRange(start: .zero, duration: duration), of: sourceAudio, at: cursor)
+                if let sourceAudio = try await asset.loadTracks(withMediaType: .audio).first {
+                    if audioTrack == nil {
+                        audioTrack = composition.addMutableTrack(
+                            withMediaType: .audio,
+                            preferredTrackID: kCMPersistentTrackID_Invalid
+                        )
+                    }
+                    if let audioTrack {
+                        try audioTrack.insertTimeRange(CMTimeRange(start: .zero, duration: duration), of: sourceAudio, at: cursor)
+                    }
                 }
                 cursor = cursor + duration
             }
@@ -871,10 +914,22 @@ final class CameraRecorder: NSObject, ObservableObject, @unchecked Sendable {
     }
 
     private var activeCaptureFramesPerSecond: Int {
-        guard let device = currentVideoInput?.device else { return 30 }
-        let duration = device.activeVideoMinFrameDuration
-        let seconds = CMTimeGetSeconds(duration)
-        guard seconds.isFinite, seconds > 0 else { return 30 }
+        if let configuredFPS = activeVideoProfile?.actualFPS, configuredFPS > 0 {
+            return configuredFPS
+        }
+        guard let device = currentVideoInput?.device else {
+            return targetVideoProfile.preferredFPS
+        }
+        return Self.framesPerSecond(
+            for: device.activeVideoMinFrameDuration,
+            fallback: targetVideoProfile.fallbackFPS
+        )
+    }
+
+    static func framesPerSecond(for frameDuration: CMTime, fallback: Int) -> Int {
+        guard frameDuration.isValid, !frameDuration.isIndefinite else { return fallback }
+        let seconds = CMTimeGetSeconds(frameDuration)
+        guard seconds.isFinite, seconds > 0 else { return fallback }
         return max(1, Int((1 / seconds).rounded()))
     }
 
@@ -896,21 +951,48 @@ final class CameraRecorder: NSObject, ObservableObject, @unchecked Sendable {
         } ?? availableSlots.first(where: { $0.position == .back }) ?? availableSlots.first
     }
 
-    private func configure(slot: CameraSlot) {
+    private func configure(slot: CameraSlot, microphoneAuthorized: Bool? = nil) {
         guard let device = AVCaptureDevice(uniqueID: slot.id) else {
             state = .failed("所选摄像头当前不可用。")
             return
         }
+        let resolvedMicAuthorized = microphoneAuthorized
+            ?? (AVCaptureDevice.authorizationStatus(for: .audio) == .authorized)
         state = .configuring
         sessionQueue.async { [weak self] in
             guard let self else { return }
             do {
                 let videoInput = try AVCaptureDeviceInput(device: device)
-                let audioDevice = AVCaptureDevice.default(for: .audio)
-                let audioInput = try audioDevice.map(AVCaptureDeviceInput.init(device:))
+                let existingAudioInputs = self.session.inputs
+                    .compactMap { $0 as? AVCaptureDeviceInput }
+                    .filter { $0.device.hasMediaType(.audio) }
+
+                var hasAudioDevice = !existingAudioInputs.isEmpty
+                var audioInputToAdd: AVCaptureDeviceInput?
+                if resolvedMicAuthorized {
+                    if existingAudioInputs.isEmpty {
+                        if let audioDevice = AVCaptureDevice.default(for: .audio) {
+                            hasAudioDevice = true
+                            do {
+                                audioInputToAdd = try AVCaptureDeviceInput(device: audioDevice)
+                            } catch {
+                                Self.logger.warning("Audio input init failed; falling back to silent capture: \(error.localizedDescription, privacy: .public)")
+                            }
+                        } else {
+                            Self.logger.warning("No audio capture device available; falling back to silent capture")
+                        }
+                    }
+                } else {
+                    Self.logger.info("Microphone not authorized; configuring video-only silent capture")
+                }
+
+                let formatCandidates = Self.videoFormatCandidates(for: device)
+                let formatSelection = CaptureVideoFormatSelector.select(
+                    from: formatCandidates,
+                    target: self.targetVideoProfile
+                )
 
                 self.session.beginConfiguration()
-                self.session.sessionPreset = .hd1920x1080
                 if let currentVideoInput = self.currentVideoInput {
                     self.session.removeInput(currentVideoInput)
                 }
@@ -921,13 +1003,22 @@ final class CameraRecorder: NSObject, ObservableObject, @unchecked Sendable {
                 self.session.addInput(videoInput)
                 self.currentVideoInput = videoInput
 
-                if !self.session.inputs.contains(where: { ($0 as? AVCaptureDeviceInput)?.device.hasMediaType(.audio) == true }) {
-                    guard let audioInput, self.session.canAddInput(audioInput) else {
-                        self.session.commitConfiguration()
-                        throw CameraError.microphoneUnavailable
+                var audioInputAttached = false
+                if resolvedMicAuthorized {
+                    if !existingAudioInputs.isEmpty {
+                        audioInputAttached = true
+                    } else if let audioInputToAdd, self.session.canAddInput(audioInputToAdd) {
+                        self.session.addInput(audioInputToAdd)
+                        audioInputAttached = true
+                    } else if hasAudioDevice {
+                        Self.logger.warning("Session could not add audio input; falling back to silent capture")
                     }
-                    self.session.addInput(audioInput)
+                } else {
+                    for existingAudio in existingAudioInputs {
+                        self.session.removeInput(existingAudio)
+                    }
                 }
+                self.session.automaticallyConfiguresApplicationAudioSession = audioInputAttached
 
                 if !self.session.outputs.contains(where: { $0 === self.output }) {
                     guard self.session.canAddOutput(self.output) else {
@@ -948,6 +1039,11 @@ final class CameraRecorder: NSObject, ObservableObject, @unchecked Sendable {
                     }
                     self.session.addOutput(self.videoDataOutput)
                 }
+
+                let appliedFormat = self.applyVideoFormatSelectionOnSessionQueue(
+                    formatSelection,
+                    to: device
+                )
                 self.session.commitConfiguration()
                 self.configureVideoDataOutputNativeOrientationOnSessionQueue()
                 let orientationSnapshot = self.currentOrientationSnapshot()
@@ -958,16 +1054,51 @@ final class CameraRecorder: NSObject, ObservableObject, @unchecked Sendable {
                 if !self.session.isRunning { self.session.startRunning() }
 
                 let dimensions = CMVideoFormatDescriptionGetDimensions(device.activeFormat.formatDescription)
-                let fps = self.activeCaptureFramesPerSecond
+                let actualFPS = Self.framesPerSecond(
+                    for: device.activeVideoMinFrameDuration,
+                    fallback: appliedFormat.expectedFPS
+                )
+                let finalFallbackReason: CaptureVideoFallbackReason?
+                if let existingFallback = appliedFormat.fallbackReason {
+                    finalFallbackReason = existingFallback
+                } else if actualFPS < self.targetVideoProfile.preferredFPS {
+                    finalFallbackReason = .formatConfigurationFailed
+                } else {
+                    finalFallbackReason = nil
+                }
+                let resolvedVideoProfile = CaptureVideoProfileMetadata(
+                    width: dimensions.width,
+                    height: dimensions.height,
+                    targetFPS: self.targetVideoProfile.preferredFPS,
+                    actualFPS: actualFPS,
+                    fallbackReason: finalFallbackReason
+                )
+                let resolvedAudioStatus = CaptureAudioStatus.resolve(
+                    microphoneAuthorized: resolvedMicAuthorized,
+                    hasAudioDevice: hasAudioDevice,
+                    audioInputAttached: audioInputAttached
+                )
+                if resolvedAudioStatus.isSilent {
+                    Self.logger.info("Capture configured in silent mode (reason=\(resolvedAudioStatus.reason?.rawValue ?? "unknown", privacy: .public))")
+                }
+                if let reason = resolvedVideoProfile.fallbackReason {
+                    Self.logger.warning("Capture format fallback active: \(dimensions.width)x\(dimensions.height) @ \(actualFPS)fps (target=\(self.targetVideoProfile.preferredFPS)fps, reason=\(reason.rawValue, privacy: .public))")
+                } else {
+                    Self.logger.info("Capture format configured: \(dimensions.width)x\(dimensions.height) @ \(actualFPS)fps")
+                }
+
                 let minZoom = device.minAvailableVideoZoomFactor
                 let maxZoom = min(device.maxAvailableVideoZoomFactor, 15)
                 DispatchQueue.main.async {
                     self.isConfiguredFlag = true
-                    self.activeSlotID = slot.id
-                    self.activeFormatLabel = "\(dimensions.width)x\(dimensions.height) · \(fps) FPS"
+                    self.audioStatus = resolvedAudioStatus
+                    self.activeVideoProfile = resolvedVideoProfile
+                    self.videoFormatFallbackReason = resolvedVideoProfile.fallbackReason
+                    self.activeFormatLabel = resolvedVideoProfile.formatSummary
                     self.minimumZoomFactor = minZoom
                     self.maximumZoomFactor = max(minZoom, maxZoom)
                     self.zoomFactor = min(max(device.videoZoomFactor, minZoom), maxZoom)
+                    self.activeSlotID = slot.id
                     self.installRotationCoordinatorOnMain(for: device)
                     self.state = .ready
                 }
@@ -978,6 +1109,109 @@ final class CameraRecorder: NSObject, ObservableObject, @unchecked Sendable {
                 }
             }
         }
+    }
+
+    private func applyVideoFormatSelectionOnSessionQueue(
+        _ selection: CaptureVideoFormatSelection,
+        to device: AVCaptureDevice
+    ) -> (expectedFPS: Int, fallbackReason: CaptureVideoFallbackReason?) {
+        guard
+            let index = selection.candidateIndex,
+            device.formats.indices.contains(index),
+            session.canSetSessionPreset(.inputPriority)
+        else {
+            applyFallbackSessionPresetOnSessionQueue()
+            return (selection.selectedFPS, selection.fallbackReason ?? .presetFallback)
+        }
+
+        let chosenFormat = device.formats[index]
+        guard let frameDuration = Self.clampedFrameDuration(for: selection.selectedFPS, in: chosenFormat) else {
+            Self.logger.warning("Selected camera format lacked valid CMTime duration for \(selection.selectedFPS)fps; falling back to session preset")
+            applyFallbackSessionPresetOnSessionQueue()
+            return (targetVideoProfile.fallbackFPS, .formatConfigurationFailed)
+        }
+
+        session.sessionPreset = .inputPriority
+        do {
+            try device.lockForConfiguration()
+            defer { device.unlockForConfiguration() }
+            device.activeFormat = chosenFormat
+            device.activeVideoMinFrameDuration = frameDuration
+            device.activeVideoMaxFrameDuration = frameDuration
+            return (selection.selectedFPS, selection.fallbackReason)
+        } catch {
+            Self.logger.warning("Camera lock/format update failed for \(selection.selectedFPS)fps; falling back to session preset: \(error.localizedDescription, privacy: .public)")
+            applyFallbackSessionPresetOnSessionQueue()
+            return (targetVideoProfile.fallbackFPS, .formatConfigurationFailed)
+        }
+    }
+
+    private func applyFallbackSessionPresetOnSessionQueue() {
+        if session.canSetSessionPreset(.hd1920x1080) {
+            session.sessionPreset = .hd1920x1080
+        } else if session.canSetSessionPreset(.high) {
+            session.sessionPreset = .high
+        }
+    }
+
+    private static func videoFormatCandidates(for device: AVCaptureDevice) -> [CaptureVideoFormatCandidate] {
+        device.formats.enumerated().compactMap { index, format in
+            guard CMFormatDescriptionGetMediaType(format.formatDescription) == kCMMediaType_Video else {
+                return nil
+            }
+            let dimensions = CMVideoFormatDescriptionGetDimensions(format.formatDescription)
+            let subType = CMFormatDescriptionGetMediaSubType(format.formatDescription)
+            let isStandardSDR8Bit =
+                subType == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+                || subType == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
+            let ranges = format.videoSupportedFrameRateRanges.map {
+                CaptureFrameRateRange(
+                    minFrameRate: $0.minFrameRate,
+                    maxFrameRate: $0.maxFrameRate
+                )
+            }
+            return CaptureVideoFormatCandidate(
+                index: index,
+                width: dimensions.width,
+                height: dimensions.height,
+                frameRateRanges: ranges,
+                isStandardSDR8Bit: isStandardSDR8Bit,
+                isBinned: format.isVideoBinned,
+                supportsAutoStabilization: format.isVideoStabilizationModeSupported(.auto),
+                fieldOfView: format.videoFieldOfView,
+                maxZoomFactor: Double(format.videoMaxZoomFactor)
+            )
+        }
+    }
+
+    private static func clampedFrameDuration(
+        for fps: Int,
+        in format: AVCaptureDevice.Format
+    ) -> CMTime? {
+        let desired = CMTime(value: 1, timescale: CMTimeScale(max(1, fps)))
+        let tolerance = CaptureFrameRateRange.frameRateTolerance
+        for range in format.videoSupportedFrameRateRanges {
+            guard
+                range.minFrameRate.isFinite,
+                range.maxFrameRate.isFinite,
+                range.minFrameRate <= range.maxFrameRate,
+                (range.minFrameRate - tolerance) <= Double(fps),
+                Double(fps) <= (range.maxFrameRate + tolerance),
+                range.minFrameDuration.isValid,
+                !range.minFrameDuration.isIndefinite,
+                range.maxFrameDuration.isValid,
+                !range.maxFrameDuration.isIndefinite
+            else { continue }
+            let clamped = CMTimeMaximum(range.minFrameDuration, CMTimeMinimum(desired, range.maxFrameDuration))
+            if clamped.isValid,
+               !clamped.isIndefinite,
+               clamped.seconds > 0,
+               CMTimeCompare(clamped, range.minFrameDuration) >= 0,
+               CMTimeCompare(clamped, range.maxFrameDuration) <= 0 {
+                return clamped
+            }
+        }
+        return nil
     }
 
     private func beginSegment(at url: URL, reset: Bool) {
@@ -1104,7 +1338,17 @@ final class CameraRecorder: NSObject, ObservableObject, @unchecked Sendable {
             zoomLabel: "1x"
         )]
         activeSlotID = availableSlots[0].id
-        activeFormatLabel = "1920x1080 · 30 FPS"
+        let profile = simulatedVideoProfile ?? CaptureVideoProfileMetadata(
+            width: targetVideoProfile.width,
+            height: targetVideoProfile.height,
+            targetFPS: targetVideoProfile.preferredFPS,
+            actualFPS: targetVideoProfile.preferredFPS,
+            fallbackReason: nil
+        )
+        audioStatus = simulatedAudioStatus
+        activeVideoProfile = profile
+        videoFormatFallbackReason = profile.fallbackReason
+        activeFormatLabel = profile.formatSummary
         minimumZoomFactor = 0.5
         maximumZoomFactor = 5
         zoomFactor = 1
@@ -1350,7 +1594,6 @@ final class CameraRecorder: NSObject, ObservableObject, @unchecked Sendable {
         case CameraError.cameraUnavailable: "没有找到可用摄像头。"
         case CameraError.inputUnavailable: "相机正被其他服务占用，无法添加视频输入。"
         case CameraError.outputUnavailable: "无法建立录像输出，请关闭其他相机 App 后重试。"
-        case CameraError.microphoneUnavailable: "麦克风不可用，无法开始带声音的录像。"
         default: "相机初始化失败：\(error.localizedDescription)"
         }
     }

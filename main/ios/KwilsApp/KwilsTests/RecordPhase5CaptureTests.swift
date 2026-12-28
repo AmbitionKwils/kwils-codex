@@ -1,4 +1,5 @@
 import AVFoundation
+import CoreMedia
 import XCTest
 @testable import Kwils
 
@@ -234,6 +235,184 @@ final class RecordPhase5CaptureTests: XCTestCase {
         XCTAssertEqual(recorder.captureOrientationLabel, "横屏")
         XCTAssertEqual(recorder.controlRotationDegrees, -90)
         XCTAssertEqual(recorder.previewOverlayOrientation, .left)
+    }
+
+    func testSimulatedRecorderDefaultsTo1080p60AndWithAudio() {
+        let recorder = CameraRecorder(mode: .simulatedUITest)
+        recorder.prepare()
+
+        XCTAssertEqual(recorder.state, .ready)
+        XCTAssertEqual(recorder.audioStatus, .withAudio)
+        XCTAssertFalse(recorder.audioStatus.isSilent)
+        XCTAssertEqual(recorder.activeVideoProfile?.width, 1920)
+        XCTAssertEqual(recorder.activeVideoProfile?.height, 1080)
+        XCTAssertEqual(recorder.activeVideoProfile?.targetFPS, 60)
+        XCTAssertEqual(recorder.activeVideoProfile?.actualFPS, 60)
+        XCTAssertNil(recorder.videoFormatFallbackReason)
+        XCTAssertEqual(recorder.activeFormatLabel, "1920x1080 · 60 FPS")
+        XCTAssertEqual(
+            RecordViewModel.formatAndFPSLabel(profile: recorder.activeVideoProfile, formatSummary: recorder.activeFormatLabel),
+            "1080P / 60FPS"
+        )
+        XCTAssertFalse(recorder.captureSource.detail?.contains("无声") ?? false)
+    }
+
+    func testSimulatedRecorderSupportsSilentRecordingAnd30FPSFallbackMetadata() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("kwils-record-silent-fallback-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let fallbackProfile = CaptureVideoProfileMetadata(
+            width: 1920,
+            height: 1080,
+            targetFPS: 60,
+            actualFPS: 30,
+            fallbackReason: .deviceDoesNotSupport60FPS
+        )
+        let recorder = CameraRecorder(
+            mode: .simulatedUITest,
+            courtRegionProvider: FailingCourtRegionProvider(),
+            personRegionProvider: FailingPersonRegionProvider()
+        )
+        recorder.configureSimulatedEnvironment(
+            audioStatus: .silent(.permissionDenied),
+            videoProfile: fallbackProfile
+        )
+        recorder.prepare()
+
+        XCTAssertEqual(recorder.state, .ready)
+        XCTAssertTrue(recorder.audioStatus.isSilent)
+        XCTAssertEqual(recorder.audioStatus.reason, .permissionDenied)
+        XCTAssertEqual(recorder.videoFormatFallbackReason, .deviceDoesNotSupport60FPS)
+        XCTAssertEqual(recorder.activeFormatLabel, "1920x1080 · 30 FPS")
+        XCTAssertTrue(recorder.captureSource.detail?.contains("无声") == true)
+
+        let first = root.appendingPathComponent("segment-0001.mov")
+        let second = root.appendingPathComponent("segment-0002.mov")
+        let output = root.appendingPathComponent("primary.mov")
+        let paused = expectation(description: "silent first segment paused")
+        let finished = expectation(description: "silent merged recording finished")
+        var deliveredURL: URL?
+
+        recorder.onSegmentFinished = { url, succeeded, _ in
+            XCTAssertTrue(succeeded)
+            if url == first { paused.fulfill() }
+        }
+        recorder.onRecordingFinished = { url in
+            deliveredURL = url
+            finished.fulfill()
+        }
+
+        recorder.startRecording(to: first, exportURL: output)
+        // AI assist failure must not disrupt silent recording.
+        let frame = try Self.makePixelBuffer()
+        _ = await recorder.detectCourt(in: frame)
+        _ = await recorder.detectPeople(in: frame)
+
+        recorder.pauseRecording()
+        await fulfillment(of: [paused], timeout: 8)
+        recorder.resumeRecording(to: second)
+        recorder.stopRecording()
+        await fulfillment(of: [finished], timeout: 12)
+
+        let savedURL = try XCTUnwrap(deliveredURL)
+        let asset = AVURLAsset(url: savedURL)
+        let videoTracks = try await asset.loadTracks(withMediaType: .video)
+        let audioTracks = try await asset.loadTracks(withMediaType: .audio)
+        XCTAssertEqual(videoTracks.count, 1)
+        XCTAssertTrue(audioTracks.isEmpty)
+    }
+
+    func testCaptureCoordinatorPersistsSilentSessionAndLabelsSavedClip() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("kwils-record-coordinator-silent-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let suiteName = "com.kwils.tests.record.silent.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let store = AppStore(defaults: defaults)
+        let media = MediaStore(
+            seedIfEmpty: false,
+            monitorConnectivity: false,
+            persistence: MediaPersistenceRepository(url: nil)
+        )
+        let recorder = CameraRecorder(mode: .simulatedUITest)
+        recorder.configureSimulatedEnvironment(audioStatus: .silent(.permissionDenied))
+        recorder.prepare()
+
+        let sessionManager = RecordingSessionManager(rootURL: root)
+        let coordinator = CaptureCoordinator(
+            permissionService: CapturePermissionService(),
+            captureEngine: CaptureEngine(recorder: recorder),
+            recordingEngine: RecordingEngine(recorder: recorder),
+            sessionManager: sessionManager
+        )
+        coordinator.configure(store: store, media: media)
+
+        let segmentCompleted = expectation(description: "silent coordinator segment completed")
+        let finished = expectation(description: "silent coordinator recording finished")
+        var mergedURL: URL?
+        recorder.onSegmentFinished = { url, succeeded, duration in
+            Task {
+                await coordinator.segmentFinished(at: url, succeeded: succeeded, duration: duration)
+                segmentCompleted.fulfill()
+            }
+        }
+        recorder.onRecordingFinished = { url in
+            mergedURL = url
+            finished.fulfill()
+        }
+
+        let startResult = try await coordinator.startRecording()
+        XCTAssertTrue(startResult.preflight.canStart)
+        XCTAssertTrue(startResult.preflight.isSilentRecording)
+        XCTAssertEqual(startResult.session.audioMode, .silent)
+        XCTAssertEqual(startResult.session.audioDegradationReason, .permissionDenied)
+        XCTAssertEqual(startResult.session.videoProfile?.actualFPS, 60)
+
+        try await coordinator.stopRecording()
+        await fulfillment(of: [segmentCompleted, finished], timeout: 12)
+
+        let finalURL = try XCTUnwrap(mergedURL)
+        let saveResult = try await coordinator.saveFinishedRecording(
+            at: finalURL,
+            durationSeconds: 3,
+            courtName: "Kwils Record",
+            motionReport: nil,
+            liveMarkers: [],
+            audioStatus: recorder.audioStatus
+        )
+
+        XCTAssertTrue(saveResult.session.isSilentRecording)
+        XCTAssertEqual(saveResult.session.audioDegradationReason, .permissionDenied)
+        XCTAssertEqual(saveResult.session.videoProfile?.actualFPS, 60)
+        XCTAssertTrue(saveResult.recording.title.contains("无声"))
+        XCTAssertTrue(saveResult.recording.tags.contains("无声"))
+        XCTAssertTrue(saveResult.recording.reviewNotes.contains("无声录像"))
+        XCTAssertTrue(media.asset(saveResult.recording.id)?.title.contains("无声") == true)
+    }
+
+    func testFramesPerSecondHandlesValidAndInvalidCMTimesSafely() {
+        XCTAssertEqual(CameraRecorder.framesPerSecond(for: CMTime(value: 1, timescale: 60), fallback: 30), 60)
+        XCTAssertEqual(CameraRecorder.framesPerSecond(for: CMTime(value: 1001, timescale: 60000), fallback: 30), 60)
+        XCTAssertEqual(CameraRecorder.framesPerSecond(for: CMTime(value: 1, timescale: 30), fallback: 60), 30)
+        XCTAssertEqual(CameraRecorder.framesPerSecond(for: .invalid, fallback: 30), 30)
+        XCTAssertEqual(CameraRecorder.framesPerSecond(for: .indefinite, fallback: 30), 30)
+        XCTAssertEqual(CameraRecorder.framesPerSecond(for: .zero, fallback: 30), 30)
+    }
+
+    func testPermissionServiceOnlyBlocksOnCameraAndReportsMicrophoneAsSilentNotice() {
+        XCTAssertNil(CapturePermissionService.missingCameraPermissionMessage(videoStatus: .authorized))
+        XCTAssertNotNil(CapturePermissionService.missingCameraPermissionMessage(videoStatus: .denied))
+        XCTAssertNil(CapturePermissionService.microphoneSilentNotice(audioStatus: .authorized))
+        XCTAssertEqual(
+            CapturePermissionService.microphoneSilentNotice(audioStatus: .denied),
+            "麦克风未授权，当前为无声录像"
+        )
     }
 
     private static func detectCourt(with recorder: CameraRecorder) async throws -> (coverage: Double, confidence: Double)? {
