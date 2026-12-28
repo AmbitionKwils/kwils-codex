@@ -8,7 +8,18 @@
 在仓库根目录执行：
 
 ```bash
+# 1. 通用评测管线（回合切分 F1 + 高光 precision@5，默认加载合成样例夹具）
 python3 main/ai/scripts/evaluate_all.py
+
+# 2. 回合标注格式校验器 CLI（校验起止/发球方/得分方/BWF 比分/关键分/授权诚实性）
+python3 main/ai/scripts/validate_rally_annotations.py \
+  main/ai/eval/fixtures/synthetic_rally_annotations_v1.json
+
+# 3. 回合切分纯 Python 规则基线 + 评测闭环（合成球速/运动信号，强制标测试版 / BLOCKED）
+python3 main/ai/scripts/run_rally_baseline.py \
+  --output-predictions main/output/rally_baseline_predictions.json \
+  --output-json main/output/rally_baseline_eval_report.json \
+  --output-md main/output/rally_baseline_eval_report.md
 ```
 
 或直接调用评测入口（支持自定义真值/预测文件与阈值）：
@@ -21,11 +32,13 @@ python3 main/ai/eval/run_eval.py \
   --output-md main/output/ai_eval_report.md
 ```
 
-运行单元测试（边界覆盖：空集、全错、全对、重复高光、门禁诚实性）：
+运行全部单元测试（涵盖指标边界、标注校验正/反例、规则基线与零 AGPL 核验）：
 
 ```bash
 python3 -m unittest discover -s main/ai/tests -v
 ```
+
+> 自采 20 场真实数据标注、信号抽取、基线评测与门禁判定完整 SOP 见 `main/ai/docs/RALLY_ANNOTATION_AND_BASELINE_GUIDE.md`。
 
 ## 指标定义（与总指令 §3.1 对齐）
 
