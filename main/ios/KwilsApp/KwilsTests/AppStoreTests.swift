@@ -2070,7 +2070,7 @@ final class TodayReadinessTests: XCTestCase {
     }
 
     func testAIProcessingProducesProcessingState() {
-        let asset = makeAsset(aiState: .processing)
+        let asset = makeAsset(aiState: .processing, createdAt: Date().addingTimeInterval(-3_600))
         var job = AIJob.new(type: .highlightCloud, assetID: asset.id)
         job.state = .processing
         job.progress = 0.68
@@ -2264,10 +2264,119 @@ final class NextBestActionEngineTests: XCTestCase {
 
         XCTAssertEqual(resolve(readiness: .init(status: .notReady, issues: [.cameraUnavailable], warnings: [], readyCameraCount: 0), health: [unavailableHealth], booking: booking).kind, .resolveDeviceIssue)
         XCTAssertEqual(resolve(readiness: readyReadiness, session: recent, booking: booking).kind, .upcomingMatch)
-        XCTAssertEqual(resolve(readiness: readyReadiness, session: recent).kind, .startRecording)
+        XCTAssertEqual(resolve(readiness: readyReadiness, session: recent).kind, .reviewLatestSession)
+        XCTAssertEqual(resolve(readiness: readyReadiness, session: older).kind, .startRecording)
         XCTAssertEqual(resolve(readiness: checkingReadiness, session: recent, jobs: [processing]).kind, .reviewLatestSession)
         XCTAssertEqual(resolve(readiness: checkingReadiness, session: older, jobs: [processing]).kind, .reviewHighlights)
         XCTAssertEqual(resolve(readiness: checkingReadiness, jobs: [processing]).kind, .viewActivity)
+    }
+
+    func testRecentSessionWindowBoundaries() {
+        let atExactStart = makeSession(analysisStatus: .completed, highlightCount: 2, createdAt: now)
+        let at14m59s = makeSession(analysisStatus: .completed, highlightCount: 2, createdAt: now.addingTimeInterval(-(14 * 60 + 59)))
+        let at15m00s = makeSession(analysisStatus: .completed, highlightCount: 2, createdAt: now.addingTimeInterval(-(15 * 60)))
+        let at15m01s = makeSession(analysisStatus: .completed, highlightCount: 2, createdAt: now.addingTimeInterval(-(15 * 60 + 1)))
+        let futureOneSecond = makeSession(analysisStatus: .completed, highlightCount: 2, createdAt: now.addingTimeInterval(1))
+        let futureOneHour = makeSession(analysisStatus: .completed, highlightCount: 2, createdAt: now.addingTimeInterval(3_600))
+
+        XCTAssertTrue(NextBestActionEngine.isRecentSessionPrioritized(session: atExactStart, now: now))
+        XCTAssertTrue(NextBestActionEngine.isRecentSessionPrioritized(session: at14m59s, now: now))
+        XCTAssertTrue(NextBestActionEngine.isRecentSessionPrioritized(session: at15m00s, now: now))
+        XCTAssertFalse(NextBestActionEngine.isRecentSessionPrioritized(session: at15m01s, now: now))
+        XCTAssertFalse(NextBestActionEngine.isRecentSessionPrioritized(session: nil, now: now))
+        XCTAssertFalse(NextBestActionEngine.isRecentSessionPrioritized(session: futureOneSecond, now: now))
+        XCTAssertFalse(NextBestActionEngine.isRecentSessionPrioritized(session: futureOneHour, now: now))
+
+        let prioritized14m59s = resolve(readiness: readyReadiness, session: at14m59s)
+        XCTAssertEqual(prioritized14m59s.kind, .reviewLatestSession)
+        XCTAssertEqual(prioritized14m59s.heroState, .recentSession)
+
+        let prioritized15m00s = resolve(readiness: readyReadiness, session: at15m00s)
+        XCTAssertEqual(prioritized15m00s.kind, .reviewLatestSession)
+        XCTAssertEqual(prioritized15m00s.heroState, .recentSession)
+
+        XCTAssertEqual(resolve(readiness: readyReadiness, session: at15m01s).kind, .startRecording)
+        XCTAssertEqual(resolve(readiness: readyReadiness, session: nil).kind, .startRecording)
+        XCTAssertEqual(resolve(readiness: readyReadiness, session: futureOneSecond).kind, .startRecording)
+        XCTAssertEqual(resolve(readiness: readyReadiness, session: futureOneHour).kind, .startRecording)
+    }
+
+    func testRecentSessionHeroIncludesRealScorelineAndOmitsPlaceholder() {
+        let withAnalysisScore = makeSession(
+            analysisStatus: .completed,
+            highlightCount: 3,
+            createdAt: now.addingTimeInterval(-120),
+            scoreline: "21-17, 19-21, 21-18"
+        )
+        XCTAssertEqual(withAnalysisScore.displayScoreline, "21-17, 19-21, 21-18")
+        let analysisAction = resolve(readiness: readyReadiness, session: withAnalysisScore)
+        XCTAssertTrue(analysisAction.detail.contains("比分 21-17, 19-21, 21-18"))
+        XCTAssertTrue(analysisAction.detail.contains("时长 02:00"))
+        XCTAssertEqual(analysisAction.buttonTitle, "查看回放")
+
+        let legacyPlaceholder = makeSession(
+            analysisStatus: .notRequested,
+            highlightCount: 0,
+            createdAt: now.addingTimeInterval(-120),
+            scoreline: nil,
+            legacyScoreline: "待复盘"
+        )
+        XCTAssertNil(legacyPlaceholder.displayScoreline)
+        let placeholderAction = resolve(readiness: readyReadiness, session: legacyPlaceholder)
+        XCTAssertFalse(placeholderAction.detail.contains("待复盘"))
+        XCTAssertTrue(placeholderAction.detail.contains("时长 02:00"))
+
+        let legacyScore = makeSession(
+            analysisStatus: .notRequested,
+            highlightCount: 0,
+            createdAt: now.addingTimeInterval(-120),
+            scoreline: nil,
+            legacyScoreline: "21-18"
+        )
+        XCTAssertEqual(legacyScore.displayScoreline, "21-18")
+        XCTAssertTrue(resolve(readiness: readyReadiness, session: legacyScore).detail.contains("比分 21-18"))
+    }
+
+    func testTodayHeroCopyContainsNoEnglishResidue() {
+        let forbidden = [
+            "ACTIVE", "READY", "DEGRADED", "UPCOMING", "SESSION COMPLETE",
+            "HIGHLIGHT READY", "UPLOAD PAUSED", "PROCESSING", "CHECKING",
+            "Record", "Preflight", "SessionAnalysis", "Arena", "Kwils Capture"
+        ]
+        for state in TodayHeroState.allCases {
+            for word in forbidden {
+                XCTAssertFalse(state.eyebrow.contains(word), "\(state).eyebrow leaked \(word)")
+                XCTAssertFalse(state.supportingBadge.contains(word), "\(state).supportingBadge leaked \(word)")
+            }
+        }
+        let booking = TodayUpcomingBooking(
+            id: UUID(),
+            startsAt: now.addingTimeInterval(15 * 60),
+            venueName: "一号场",
+            context: CaptureContext(sessionIntent: .match, sportType: .badminton, venueId: UUID(), courtId: UUID(), matchId: UUID(), bookingId: UUID(), requestedCameraMode: .match, source: .arena)
+        )
+        let recent = makeSession(analysisStatus: .completed, highlightCount: 4, createdAt: now.addingTimeInterval(-60), scoreline: "21-15")
+        let older = makeSession(analysisStatus: .completed, highlightCount: 4, createdAt: now.addingTimeInterval(-3_600))
+        let processing = makeJob(type: .aiAnalysis, status: .running, progress: 0.5)
+        let uploadFailed = makeJob(type: .upload, status: .failed, progress: 0.2)
+        let actions = [
+            resolve(readiness: .init(status: .notReady, issues: [.activeRecording], warnings: [], readyCameraCount: 0), activeCapture: TodayActiveCapture(sessionId: UUID(), startedAt: now)),
+            resolve(readiness: .init(status: .notReady, issues: [.cameraUnavailable], warnings: [], readyCameraCount: 0), health: [unavailableHealth]),
+            resolve(readiness: readyReadiness, booking: booking),
+            resolve(readiness: readyReadiness, session: recent),
+            resolve(readiness: readyReadiness, session: older),
+            resolve(readiness: checkingReadiness, session: older),
+            resolve(readiness: checkingReadiness, jobs: [uploadFailed], pendingUpload: uploadFailed),
+            resolve(readiness: checkingReadiness, jobs: [processing]),
+            resolve(readiness: checkingReadiness),
+        ]
+        for action in actions {
+            for word in forbidden {
+                XCTAssertFalse(action.badge.contains(word), "\(action.kind).badge leaked \(word)")
+                XCTAssertFalse(action.detail.contains(word), "\(action.kind).detail leaked \(word)")
+                XCTAssertFalse(action.buttonTitle.contains(word), "\(action.kind).buttonTitle leaked \(word)")
+            }
+        }
     }
 
     func testAutoHighlightFeatureFlagCanDisableHighlightHero() {
@@ -2297,6 +2406,7 @@ final class NextBestActionEngineTests: XCTestCase {
         let expectedActions: [String: PrimaryActionKind] = [
             "no-device": .resolveDeviceIssue,
             "ready": .startRecording,
+            "recent-session": .reviewLatestSession,
             "active-recording": .continueRecording,
             "booking-soon": .upcomingMatch,
             "processing": .viewActivity,
@@ -2340,10 +2450,32 @@ final class NextBestActionEngineTests: XCTestCase {
         ProcessingJob(type: type, resourceId: UUID().uuidString, status: status, progress: progress, createdAt: now.addingTimeInterval(-300), startedAt: now.addingTimeInterval(-280), completedAt: status == .failed || status == .completed ? now : nil, errorCode: status == .failed ? "TEST_FAILURE" : nil)
     }
 
-    private func makeSession(analysisStatus: AnalysisStatus, highlightCount: Int, createdAt: Date) -> TodayLastSession {
+    private func makeSession(
+        analysisStatus: AnalysisStatus,
+        highlightCount: Int,
+        createdAt: Date,
+        scoreline: String? = nil,
+        legacyScoreline: String? = nil
+    ) -> TodayLastSession {
         let id = UUID()
-        let analysis = SessionAnalysis(sessionId: id, analysisVersion: "test", modelVersions: [:], status: analysisStatus, startedAt: createdAt, completedAt: now, summary: SessionAnalysisSummary(rallyCount: nil, highlightCount: highlightCount, scoreline: nil, notes: []), events: [], highlights: [], playerMetrics: [], quality: AnalysisQuality(analyzedDuration: .zero, coverage: nil, calibrationConfidence: nil, warnings: []))
-        return TodayLastSession(id: id, title: "Test Session", venue: nil, createdAt: createdAt, duration: 120, highlightCount: highlightCount, uploadState: .completed, aiState: .completed, analysis: analysis, processingState: .ready, processingProgress: nil, legacyRecording: nil)
+        let analysis = SessionAnalysis(sessionId: id, analysisVersion: "test", modelVersions: [:], status: analysisStatus, startedAt: createdAt, completedAt: now, summary: SessionAnalysisSummary(rallyCount: nil, highlightCount: highlightCount, scoreline: scoreline, notes: []), events: [], highlights: [], playerMetrics: [], quality: AnalysisQuality(analyzedDuration: .zero, coverage: nil, calibrationConfidence: nil, warnings: []))
+        let legacy = legacyScoreline.map {
+            Recording(
+                id: id,
+                title: "测试比赛",
+                courtName: "测试场地",
+                duration: 120,
+                createdAt: createdAt,
+                tags: [],
+                source: .camera,
+                localURLString: nil,
+                isHighlight: false,
+                aiStatus: "已完成",
+                scoreline: $0,
+                reviewNotes: ""
+            )
+        }
+        return TodayLastSession(id: id, title: "Test Session", venue: nil, createdAt: createdAt, duration: 120, highlightCount: highlightCount, uploadState: .completed, aiState: .completed, analysis: analysis, processingState: .ready, processingProgress: nil, legacyRecording: legacy)
     }
 }
 

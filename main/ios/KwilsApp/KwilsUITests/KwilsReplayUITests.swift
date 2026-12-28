@@ -395,7 +395,7 @@ final class KwilsReplayUITests: XCTestCase {
         XCTAssertTrue(activity.waitForExistence(timeout: 6))
         activity.tap()
 
-        XCTAssertTrue(app.navigationBars["Activity Center"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.navigationBars["后台活动"].waitForExistence(timeout: 3))
         XCTAssertTrue(
             app.buttons
                 .matching(NSPredicate(format: "identifier BEGINSWITH 'kwils.activity.retry.'"))
