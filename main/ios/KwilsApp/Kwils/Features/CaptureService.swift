@@ -197,6 +197,9 @@ final class CameraRecorder: NSObject, ObservableObject, @unchecked Sendable {
     @Published var zoomFactor: CGFloat = 1
     @Published var minimumZoomFactor: CGFloat = 1
     @Published var maximumZoomFactor: CGFloat = 1
+    @Published var captureOrientationLabel = "竖屏"
+    @Published var controlRotationDegrees: Double = 0
+    @Published var previewOverlayOrientation: PerceptionImageOrientation = .up
 
     let session = AVCaptureSession()
     let perceptionCoordinator: PerceptionCoordinator
@@ -212,9 +215,16 @@ final class CameraRecorder: NSObject, ObservableObject, @unchecked Sendable {
     private let snapshotQueue = DispatchQueue(label: "com.kwils.camera.snapshot", qos: .userInitiated)
     private let latestFrameLock = NSLock()
     private let motionLock = NSLock()
+    private let orientationLock = NSLock()
     private let operatingMode: OperatingMode
 
     private var currentVideoInput: AVCaptureDeviceInput?
+    private var activeVideoDevice: AVCaptureDevice?
+    private weak var previewLayer: AVCaptureVideoPreviewLayer?
+    private var orientationController = CaptureOrientationController()
+    private var rotationCoordinator: AVCaptureDevice.RotationCoordinator?
+    private var previewRotationObservation: NSKeyValueObservation?
+    private var captureRotationObservation: NSKeyValueObservation?
     private var latestFrame: CVPixelBuffer?
     private var latestFrameOrientation: PerceptionImageOrientation = .up
     private var latestFrameMirrored = false
@@ -235,6 +245,11 @@ final class CameraRecorder: NSObject, ObservableObject, @unchecked Sendable {
     var isCaptureActive: Bool { captureActive || isRecording || isPaused || state == .finalizing }
     var isSimulatedUITest: Bool { operatingMode == .simulatedUITest }
     var usesShuttleModel: Bool { perceptionCoordinator.isShuttleDetectionAvailable }
+    var currentCaptureOrientation: CaptureOrientationController {
+        orientationLock.lock()
+        defer { orientationLock.unlock() }
+        return orientationController
+    }
 
     init(
         mode: OperatingMode = .live,
@@ -257,6 +272,8 @@ final class CameraRecorder: NSObject, ObservableObject, @unchecked Sendable {
     deinit {
         timer?.invalidate()
         simulatedTask?.cancel()
+        previewRotationObservation?.invalidate()
+        captureRotationObservation?.invalidate()
         videoDataOutput.setSampleBufferDelegate(nil, queue: nil)
     }
 
@@ -335,6 +352,8 @@ final class CameraRecorder: NSObject, ObservableObject, @unchecked Sendable {
             installSimulatedSlot()
             return
         }
+        teardownRotationCoordinatorOnMain(clearDevice: true)
+        unlockCaptureOrientationAfterSession(applyToOutput: false)
         isConfiguredFlag = false
         state = .idle
         prepare()
@@ -344,6 +363,8 @@ final class CameraRecorder: NSObject, ObservableObject, @unchecked Sendable {
         simulatedTask?.cancel()
         timer?.invalidate()
         timer = nil
+        teardownRotationCoordinatorOnMain(clearDevice: false)
+        unlockCaptureOrientationAfterSession(applyToOutput: false)
         perceptionCoordinator.cancelSession()
         guard !isSimulatedUITest else { return }
         sessionQueue.async { [weak self] in
@@ -456,19 +477,93 @@ final class CameraRecorder: NSObject, ObservableObject, @unchecked Sendable {
         }
     }
 
+    func attachPreviewLayer(_ layer: AVCaptureVideoPreviewLayer?) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            guard self.previewLayer !== layer else { return }
+            self.previewLayer = layer
+            guard !self.isSimulatedUITest else { return }
+            if let device = self.activeVideoDevice {
+                self.installRotationCoordinatorOnMain(for: device)
+            } else if let layer {
+                let previewAngle = self.currentOrientationSnapshot().previewAngle
+                self.applyPreviewRotationOnMain(angle: CGFloat(previewAngle), to: layer)
+            }
+        }
+    }
+
     func updateVideoOrientation() {
         guard !isSimulatedUITest else { return }
-        let angle = Self.rotationAngle(for: UIDevice.current.orientation)
-        sessionQueue.async { [weak self] in
+        DispatchQueue.main.async { [weak self] in
             guard let self else { return }
-            for connection in [self.output.connection(with: .video), self.videoDataOutput.connection(with: .video)].compactMap({ $0 }) {
-                if connection.isVideoRotationAngleSupported(angle) {
-                    connection.videoRotationAngle = angle
-                }
-                if connection.isVideoMirroringSupported {
-                    connection.isVideoMirrored = self.currentVideoInput?.device.position == .front
-                }
+            if let coordinator = self.rotationCoordinator {
+                self.applyOrientationSample(
+                    captureAngle: Double(coordinator.videoRotationAngleForHorizonLevelCapture),
+                    previewAngle: Double(coordinator.videoRotationAngleForHorizonLevelPreview)
+                )
+            } else if let device = self.activeVideoDevice {
+                self.installRotationCoordinatorOnMain(for: device)
             }
+        }
+    }
+
+    func applyOrientationSample(
+        captureAngle: Double,
+        previewAngle: Double? = nil,
+        isFrontCamera: Bool? = nil
+    ) {
+        let update: CaptureOrientationController.CaptureAngleUpdate
+        let resolvedPreviewAngle: Double
+        let resolvedIsFront: Bool
+        let label: String
+        let controlDegrees: Double
+        let overlayOrientation: PerceptionImageOrientation
+
+        orientationLock.lock()
+        if let isFrontCamera, !orientationController.isCaptureAngleLocked {
+            orientationController.resetForCamera(
+                liveCaptureAngle: captureAngle,
+                previewAngle: previewAngle ?? orientationController.previewAngle,
+                isFrontCamera: isFrontCamera
+            )
+            update = CaptureOrientationController.CaptureAngleUpdate(
+                effectiveCaptureAngle: orientationController.effectiveCaptureAngle,
+                shouldApplyToCaptureOutput: true
+            )
+        } else {
+            if let previewAngle {
+                _ = orientationController.updatePreviewAngle(previewAngle)
+            }
+            update = orientationController.updateLiveCaptureAngle(captureAngle)
+        }
+        resolvedPreviewAngle = orientationController.previewAngle
+        resolvedIsFront = orientationController.isFrontCamera
+        label = orientationController.orientationStatusLabel
+        controlDegrees = orientationController.controlRotationDegrees
+        overlayOrientation = PerceptionImageOrientation(
+            rotationAngle: CGFloat(orientationController.previewRelativeRotationAngle)
+        )
+        orientationLock.unlock()
+
+        let applyMain = { [weak self] in
+            guard let self else { return }
+            self.publishOrientationStateOnMain(
+                label: label,
+                controlDegrees: controlDegrees,
+                overlayOrientation: overlayOrientation
+            )
+            if let previewLayer = self.previewLayer {
+                self.applyPreviewRotationOnMain(angle: CGFloat(resolvedPreviewAngle), to: previewLayer)
+            }
+        }
+        if Thread.isMainThread {
+            applyMain()
+        } else {
+            DispatchQueue.main.async(execute: applyMain)
+        }
+
+        if !isSimulatedUITest, update.shouldApplyToCaptureOutput {
+            applyCaptureOutputOrientationAsync(angle: CGFloat(update.effectiveCaptureAngle), isFrontCamera: resolvedIsFront)
         }
     }
 
@@ -494,6 +589,7 @@ final class CameraRecorder: NSObject, ObservableObject, @unchecked Sendable {
         motionAcc = MotionAccumulator()
         motionLock.unlock()
         captureActive = true
+        lockCaptureOrientationForSession()
         state = .starting
         beginSegment(at: segmentURL, reset: true)
     }
@@ -567,12 +663,13 @@ final class CameraRecorder: NSObject, ObservableObject, @unchecked Sendable {
         if isSimulatedUITest {
             return await Self.makeSimulatedSnapshot()
         }
-        guard let frame = copyLatestFrame() else { return nil }
-        let sendableFrame = SendablePixelBuffer(value: frame)
+        guard let frameState = copyLatestFrameState() else { return nil }
+        let sendableFrame = SendablePixelBuffer(value: frameState.pixelBuffer)
+        let cgOrientation = frameState.orientation.cgImageOrientation(mirrored: frameState.mirrored)
         return await withCheckedContinuation { continuation in
             snapshotQueue.async {
                 let context = CIContext(options: [.useSoftwareRenderer: false])
-                let image = CIImage(cvPixelBuffer: sendableFrame.value)
+                let image = CIImage(cvPixelBuffer: sendableFrame.value).oriented(cgOrientation)
                 guard
                     let cgImage = context.createCGImage(image, from: image.extent),
                     let data = UIImage(cgImage: cgImage).jpegData(compressionQuality: 0.9),
@@ -596,8 +693,15 @@ final class CameraRecorder: NSObject, ObservableObject, @unchecked Sendable {
         let dimensions: (Int, Int)
         if isSimulatedUITest {
             dimensions = (640, 360)
-        } else if let frame = copyLatestFrame() {
-            dimensions = (CVPixelBufferGetWidth(frame), CVPixelBufferGetHeight(frame))
+        } else if let frameState = copyLatestFrameState() {
+            let width = CVPixelBufferGetWidth(frameState.pixelBuffer)
+            let height = CVPixelBufferGetHeight(frameState.pixelBuffer)
+            switch frameState.orientation {
+            case .left, .right:
+                dimensions = (height, width)
+            case .up, .down:
+                dimensions = (width, height)
+            }
         } else {
             dimensions = (1, 1)
         }
@@ -845,7 +949,12 @@ final class CameraRecorder: NSObject, ObservableObject, @unchecked Sendable {
                     self.session.addOutput(self.videoDataOutput)
                 }
                 self.session.commitConfiguration()
-                self.applyVideoOrientationOnSessionQueue()
+                self.configureVideoDataOutputNativeOrientationOnSessionQueue()
+                let orientationSnapshot = self.currentOrientationSnapshot()
+                self.applyMovieOutputOrientationOnSessionQueue(
+                    angle: CGFloat(orientationSnapshot.effectiveCaptureAngle),
+                    isFrontCamera: device.position == .front
+                )
                 if !self.session.isRunning { self.session.startRunning() }
 
                 let dimensions = CMVideoFormatDescriptionGetDimensions(device.activeFormat.formatDescription)
@@ -859,6 +968,7 @@ final class CameraRecorder: NSObject, ObservableObject, @unchecked Sendable {
                     self.minimumZoomFactor = minZoom
                     self.maximumZoomFactor = max(minZoom, maxZoom)
                     self.zoomFactor = min(max(device.videoZoomFactor, minZoom), maxZoom)
+                    self.installRotationCoordinatorOnMain(for: device)
                     self.state = .ready
                 }
             } catch {
@@ -880,16 +990,24 @@ final class CameraRecorder: NSObject, ObservableObject, @unchecked Sendable {
             startTimer()
             return
         }
+        let orientationSnapshot = currentOrientationSnapshot()
         sessionQueue.async { [weak self] in
             guard let self, let connection = self.output.connection(with: .video) else {
-                DispatchQueue.main.async { self?.state = .failed("相机视频连接不可用，未开始录像。") }
+                DispatchQueue.main.async {
+                    self?.captureActive = false
+                    self?.unlockCaptureOrientationAfterSession(applyToOutput: false)
+                    self?.state = .failed("相机视频连接不可用，未开始录像。")
+                }
                 return
             }
-            self.applyVideoOrientationOnSessionQueue()
+            self.applyMovieOutputOrientationOnSessionQueue(
+                angle: CGFloat(orientationSnapshot.effectiveCaptureAngle),
+                isFrontCamera: orientationSnapshot.isFrontCamera
+            )
             if connection.isVideoStabilizationSupported {
                 connection.preferredVideoStabilizationMode = .auto
             }
-            Self.logger.info("Starting movie segment (reset=\(reset, privacy: .public))")
+            Self.logger.info("Starting movie segment (reset=\(reset, privacy: .public), rotation=\(Int(orientationSnapshot.effectiveCaptureAngle), privacy: .public))")
             self.output.startRecording(to: url, recordingDelegate: self)
         }
     }
@@ -927,6 +1045,12 @@ final class CameraRecorder: NSObject, ObservableObject, @unchecked Sendable {
         pendingStopAction = nil
         switch action {
         case .pause:
+            if !succeeded {
+                captureActive = false
+                timer?.invalidate()
+                timer = nil
+                unlockCaptureOrientationAfterSession()
+            }
             state = succeeded ? .paused : .failed("录像分段保存失败，请检查存储空间。")
         case .finish:
             if succeeded || !segments.isEmpty { finalizeRecording() }
@@ -934,6 +1058,7 @@ final class CameraRecorder: NSObject, ObservableObject, @unchecked Sendable {
                 captureActive = false
                 timer?.invalidate()
                 timer = nil
+                unlockCaptureOrientationAfterSession()
                 state = .failed("录像文件写入失败，请检查存储空间后重试。")
             }
         }
@@ -958,6 +1083,7 @@ final class CameraRecorder: NSObject, ObservableObject, @unchecked Sendable {
             await MainActor.run {
                 guard let self else { return }
                 self.finalizationInFlight = false
+                self.unlockCaptureOrientationAfterSession()
                 guard let merged else {
                     self.state = .failed("录像分段合并失败，原始分段仍保留在本地。")
                     return
@@ -1007,13 +1133,215 @@ final class CameraRecorder: NSObject, ObservableObject, @unchecked Sendable {
         return latestFrame
     }
 
-    private func applyVideoOrientationOnSessionQueue() {
-        let angle = Self.rotationAngle(for: UIDevice.current.orientation)
-        for connection in [output.connection(with: .video), videoDataOutput.connection(with: .video)].compactMap({ $0 }) {
-            if connection.isVideoRotationAngleSupported(angle) { connection.videoRotationAngle = angle }
-            if connection.isVideoMirroringSupported {
-                connection.isVideoMirrored = currentVideoInput?.device.position == .front
+    private func copyLatestFrameState() -> (pixelBuffer: CVPixelBuffer, orientation: PerceptionImageOrientation, mirrored: Bool)? {
+        latestFrameLock.lock()
+        defer { latestFrameLock.unlock() }
+        guard let latestFrame else { return nil }
+        return (latestFrame, latestFrameOrientation, latestFrameMirrored)
+    }
+
+    private func currentOrientationSnapshot() -> CaptureOrientationController {
+        orientationLock.lock()
+        defer { orientationLock.unlock() }
+        return orientationController
+    }
+
+    private func installRotationCoordinatorOnMain(for device: AVCaptureDevice) {
+        previewRotationObservation?.invalidate()
+        captureRotationObservation?.invalidate()
+        previewRotationObservation = nil
+        captureRotationObservation = nil
+        activeVideoDevice = device
+
+        let coordinator = AVCaptureDevice.RotationCoordinator(device: device, previewLayer: previewLayer)
+        rotationCoordinator = coordinator
+
+        applyOrientationSample(
+            captureAngle: Double(coordinator.videoRotationAngleForHorizonLevelCapture),
+            previewAngle: Double(coordinator.videoRotationAngleForHorizonLevelPreview),
+            isFrontCamera: device.position == .front
+        )
+
+        previewRotationObservation = coordinator.observe(
+            \.videoRotationAngleForHorizonLevelPreview,
+            options: [.new]
+        ) { [weak self] _, change in
+            guard let newAngle = change.newValue else { return }
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.handleLivePreviewAngleOnMain(Double(newAngle))
             }
+        }
+
+        captureRotationObservation = coordinator.observe(
+            \.videoRotationAngleForHorizonLevelCapture,
+            options: [.new]
+        ) { [weak self] _, change in
+            guard let newAngle = change.newValue else { return }
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.applyOrientationSample(captureAngle: Double(newAngle))
+            }
+        }
+    }
+
+    private func teardownRotationCoordinatorOnMain(clearDevice: Bool) {
+        let teardown = { [weak self] in
+            guard let self else { return }
+            self.previewRotationObservation?.invalidate()
+            self.captureRotationObservation?.invalidate()
+            self.previewRotationObservation = nil
+            self.captureRotationObservation = nil
+            self.rotationCoordinator = nil
+            if clearDevice {
+                self.activeVideoDevice = nil
+            }
+        }
+        if Thread.isMainThread {
+            teardown()
+        } else {
+            DispatchQueue.main.async(execute: teardown)
+        }
+    }
+
+    private func handleLivePreviewAngleOnMain(_ angle: Double) {
+        let previewAngle: Double
+        let label: String
+        let controlDegrees: Double
+        let overlayOrientation: PerceptionImageOrientation
+
+        orientationLock.lock()
+        previewAngle = orientationController.updatePreviewAngle(angle)
+        label = orientationController.orientationStatusLabel
+        controlDegrees = orientationController.controlRotationDegrees
+        overlayOrientation = PerceptionImageOrientation(
+            rotationAngle: CGFloat(orientationController.previewRelativeRotationAngle)
+        )
+        orientationLock.unlock()
+
+        publishOrientationStateOnMain(
+            label: label,
+            controlDegrees: controlDegrees,
+            overlayOrientation: overlayOrientation
+        )
+        if let previewLayer {
+            applyPreviewRotationOnMain(angle: CGFloat(previewAngle), to: previewLayer)
+        }
+    }
+
+    private func lockCaptureOrientationForSession() {
+        let freshCaptureAngle: Double?
+        if !isSimulatedUITest, Thread.isMainThread, let coordinator = rotationCoordinator {
+            freshCaptureAngle = Double(coordinator.videoRotationAngleForHorizonLevelCapture)
+        } else {
+            freshCaptureAngle = nil
+        }
+
+        let label: String
+        let controlDegrees: Double
+        let overlayOrientation: PerceptionImageOrientation
+
+        orientationLock.lock()
+        if let freshCaptureAngle {
+            _ = orientationController.updateLiveCaptureAngle(freshCaptureAngle)
+        }
+        _ = orientationController.lockForRecordingSession()
+        label = orientationController.orientationStatusLabel
+        controlDegrees = orientationController.controlRotationDegrees
+        overlayOrientation = PerceptionImageOrientation(
+            rotationAngle: CGFloat(orientationController.previewRelativeRotationAngle)
+        )
+        orientationLock.unlock()
+
+        let publish = { [weak self] in
+            self?.publishOrientationStateOnMain(
+                label: label,
+                controlDegrees: controlDegrees,
+                overlayOrientation: overlayOrientation
+            )
+        }
+        if Thread.isMainThread {
+            publish()
+        } else {
+            DispatchQueue.main.async(execute: publish)
+        }
+    }
+
+    private func unlockCaptureOrientationAfterSession(applyToOutput: Bool = true) {
+        let update: CaptureOrientationController.CaptureAngleUpdate
+        let isFront: Bool
+        let label: String
+        let controlDegrees: Double
+        let overlayOrientation: PerceptionImageOrientation
+
+        orientationLock.lock()
+        update = orientationController.unlockAfterRecordingSession()
+        isFront = orientationController.isFrontCamera
+        label = orientationController.orientationStatusLabel
+        controlDegrees = orientationController.controlRotationDegrees
+        overlayOrientation = PerceptionImageOrientation(
+            rotationAngle: CGFloat(orientationController.previewRelativeRotationAngle)
+        )
+        orientationLock.unlock()
+
+        let publish = { [weak self] in
+            self?.publishOrientationStateOnMain(
+                label: label,
+                controlDegrees: controlDegrees,
+                overlayOrientation: overlayOrientation
+            )
+        }
+        if Thread.isMainThread {
+            publish()
+        } else {
+            DispatchQueue.main.async(execute: publish)
+        }
+
+        if applyToOutput, !isSimulatedUITest, update.shouldApplyToCaptureOutput {
+            applyCaptureOutputOrientationAsync(angle: CGFloat(update.effectiveCaptureAngle), isFrontCamera: isFront)
+        }
+    }
+
+    private func publishOrientationStateOnMain(
+        label: String,
+        controlDegrees: Double,
+        overlayOrientation: PerceptionImageOrientation
+    ) {
+        if captureOrientationLabel != label { captureOrientationLabel = label }
+        if controlRotationDegrees != controlDegrees { controlRotationDegrees = controlDegrees }
+        if previewOverlayOrientation != overlayOrientation { previewOverlayOrientation = overlayOrientation }
+    }
+
+    private func applyPreviewRotationOnMain(angle: CGFloat, to layer: AVCaptureVideoPreviewLayer) {
+        guard let connection = layer.connection, connection.isVideoRotationAngleSupported(angle) else { return }
+        if connection.videoRotationAngle != angle {
+            connection.videoRotationAngle = angle
+        }
+    }
+
+    private func applyCaptureOutputOrientationAsync(angle: CGFloat, isFrontCamera: Bool) {
+        sessionQueue.async { [weak self] in
+            self?.applyMovieOutputOrientationOnSessionQueue(angle: angle, isFrontCamera: isFrontCamera)
+        }
+    }
+
+    private func configureVideoDataOutputNativeOrientationOnSessionQueue() {
+        guard let connection = videoDataOutput.connection(with: .video) else { return }
+        if connection.isVideoRotationAngleSupported(0) {
+            connection.videoRotationAngle = 0
+        }
+        if connection.isVideoMirroringSupported {
+            connection.isVideoMirrored = false
+        }
+    }
+
+    private func applyMovieOutputOrientationOnSessionQueue(angle: CGFloat, isFrontCamera: Bool) {
+        guard let connection = output.connection(with: .video) else { return }
+        if connection.isVideoRotationAngleSupported(angle) {
+            connection.videoRotationAngle = angle
+        }
+        if connection.isVideoMirroringSupported {
+            connection.isVideoMirrored = isFrontCamera
         }
     }
 
@@ -1060,16 +1388,6 @@ final class CameraRecorder: NSObject, ObservableObject, @unchecked Sendable {
         case .builtInUltraWideCamera: return "0.5x"
         case .builtInTelephotoCamera: return "2x"
         default: return "1x"
-        }
-    }
-
-    private static func rotationAngle(for orientation: UIDeviceOrientation) -> CGFloat {
-        switch orientation {
-        case .portrait: 90
-        case .portraitUpsideDown: 270
-        case .landscapeLeft: 0
-        case .landscapeRight: 180
-        default: 90
         }
     }
 
@@ -1189,12 +1507,14 @@ extension CameraRecorder: AVCaptureVideoDataOutputSampleBufferDelegate {
         from connection: AVCaptureConnection
     ) {
         guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+        let orientationSnapshot = currentOrientationSnapshot()
+        let orientation = PerceptionImageOrientation(rotationAngle: CGFloat(orientationSnapshot.effectiveCaptureAngle))
+        let mirrored = orientationSnapshot.isFrontCamera
+
         latestFrameLock.lock()
         latestFrame = pixelBuffer
-        latestFrameOrientation = PerceptionImageOrientation(rotationAngle: connection.videoRotationAngle)
-        latestFrameMirrored = connection.isVideoMirrored
-        let orientation = latestFrameOrientation
-        let mirrored = latestFrameMirrored
+        latestFrameOrientation = orientation
+        latestFrameMirrored = mirrored
         let cameraID = activeSlotID ?? "ios-local-camera"
         latestFrameLock.unlock()
 
@@ -1227,10 +1547,12 @@ final class CameraPreviewView: UIView {
 
 struct CameraPreview: UIViewRepresentable {
     let session: AVCaptureSession
+    var onPreviewLayerReady: (@MainActor (AVCaptureVideoPreviewLayer?) -> Void)? = nil
 
     func makeUIView(context: Context) -> CameraPreviewView {
         let view = CameraPreviewView()
         view.previewLayer?.session = session
+        onPreviewLayerReady?(view.previewLayer)
         return view
     }
 
@@ -1238,6 +1560,7 @@ struct CameraPreview: UIViewRepresentable {
         if uiView.previewLayer?.session !== session {
             uiView.previewLayer?.session = session
         }
+        onPreviewLayerReady?(uiView.previewLayer)
     }
 }
 

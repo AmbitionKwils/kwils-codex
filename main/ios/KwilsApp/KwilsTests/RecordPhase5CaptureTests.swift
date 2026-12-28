@@ -180,6 +180,62 @@ final class RecordPhase5CaptureTests: XCTestCase {
         XCTAssertEqual(recorder.state, .ready)
     }
 
+    func testSimulatedRecorderLocksLandscapeOrientationAcrossPauseResumeAndUnlocksAfterSave() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("kwils-record-orientation-lock-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let recorder = CameraRecorder(mode: .simulatedUITest)
+        let firstPaused = expectation(description: "first landscape segment paused")
+        let finished = expectation(description: "merged landscape recording finished")
+        recorder.onSegmentFinished = { url, succeeded, _ in
+            XCTAssertTrue(succeeded)
+            if url.lastPathComponent == "segment-0001.mov" {
+                firstPaused.fulfill()
+            }
+        }
+        recorder.onRecordingFinished = { _ in finished.fulfill() }
+
+        recorder.prepare()
+        recorder.applyOrientationSample(captureAngle: 0, previewAngle: 90, isFrontCamera: false)
+        XCTAssertEqual(recorder.captureOrientationLabel, "横屏")
+        XCTAssertEqual(recorder.controlRotationDegrees, 90)
+        XCTAssertEqual(recorder.previewOverlayOrientation, .right)
+
+        recorder.startRecording(
+            to: root.appendingPathComponent("segment-0001.mov"),
+            exportURL: root.appendingPathComponent("primary.mov")
+        )
+        XCTAssertTrue(recorder.currentCaptureOrientation.isCaptureAngleLocked)
+        XCTAssertEqual(recorder.currentCaptureOrientation.effectiveCaptureAngle, 0)
+        XCTAssertEqual(recorder.captureOrientationLabel, "横屏 · 已锁定")
+
+        // Device tilts to portrait during recording: capture angle stays locked at 0° landscape.
+        recorder.applyOrientationSample(captureAngle: 90)
+        XCTAssertEqual(recorder.currentCaptureOrientation.effectiveCaptureAngle, 0)
+        XCTAssertEqual(recorder.captureOrientationLabel, "横屏 · 已锁定")
+        XCTAssertEqual(recorder.previewOverlayOrientation, .right)
+
+        recorder.pauseRecording()
+        await fulfillment(of: [firstPaused], timeout: 8)
+
+        // Device rotates to landscapeRight while paused: resumed segment still inherits 0° session lock.
+        recorder.applyOrientationSample(captureAngle: 180)
+        recorder.resumeRecording(to: root.appendingPathComponent("segment-0002.mov"))
+        XCTAssertEqual(recorder.currentCaptureOrientation.effectiveCaptureAngle, 0)
+
+        recorder.stopRecording()
+        await fulfillment(of: [finished], timeout: 12)
+
+        // After finalization, lock releases and live orientation (180° landscapeRight) becomes active.
+        XCTAssertFalse(recorder.currentCaptureOrientation.isCaptureAngleLocked)
+        XCTAssertEqual(recorder.currentCaptureOrientation.effectiveCaptureAngle, 180)
+        XCTAssertEqual(recorder.captureOrientationLabel, "横屏")
+        XCTAssertEqual(recorder.controlRotationDegrees, -90)
+        XCTAssertEqual(recorder.previewOverlayOrientation, .left)
+    }
+
     private static func detectCourt(with recorder: CameraRecorder) async throws -> (coverage: Double, confidence: Double)? {
         let frame = try makePixelBuffer()
         return await recorder.detectCourt(in: frame)
