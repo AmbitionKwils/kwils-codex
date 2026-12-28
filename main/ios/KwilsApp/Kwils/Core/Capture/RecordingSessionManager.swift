@@ -66,6 +66,17 @@ struct RecordingSessionManifest: Identifiable, Codable, Equatable, Sendable {
     var uploadState: RecordPipelineState
     var aiState: RecordPipelineState
     var playbackURL: URL?
+    var audioMode: CaptureAudioMode? = nil
+    var audioDegradationReason: CaptureAudioDegradationReason? = nil
+    var videoProfile: CaptureVideoProfileMetadata? = nil
+
+    var effectiveAudioMode: CaptureAudioMode {
+        audioMode ?? .withAudio
+    }
+
+    var isSilentRecording: Bool {
+        effectiveAudioMode.isSilent
+    }
 }
 
 actor RecordingSessionManager {
@@ -124,7 +135,10 @@ actor RecordingSessionManager {
         matchId: String? = nil,
         bookingId: String? = nil,
         captureReservationId: String? = nil,
-        captureSource: String? = nil
+        captureSource: String? = nil,
+        audioMode: CaptureAudioMode = .withAudio,
+        audioDegradationReason: CaptureAudioDegradationReason? = nil,
+        videoProfile: CaptureVideoProfileMetadata? = nil
     ) throws -> RecordingSessionManifest {
         guard activeSession == nil else { throw SessionError.activeSessionExists }
         let date = now()
@@ -150,7 +164,10 @@ actor RecordingSessionManager {
             localState: .pending,
             uploadState: .notRequested,
             aiState: .notRequested,
-            playbackURL: nil
+            playbackURL: nil,
+            audioMode: audioMode,
+            audioDegradationReason: audioMode.isSilent ? audioDegradationReason : nil,
+            videoProfile: videoProfile
         )
         try createDirectories(for: session.id)
         try writeManifest(session)

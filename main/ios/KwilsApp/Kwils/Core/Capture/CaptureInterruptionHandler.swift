@@ -13,12 +13,17 @@ enum CaptureInterruptionEvent: Equatable {
 @MainActor
 final class CaptureInterruptionHandler {
     var onEvent: ((CaptureInterruptionEvent) -> Void)?
+    var currentAudioMode: () -> CaptureAudioMode = { .withAudio }
 
     private weak var session: AVCaptureSession?
     private var tokens: [NSObjectProtocol] = []
 
     init(session: AVCaptureSession) {
         self.session = session
+    }
+
+    nonisolated static func shouldHandleAudioSessionInterruption(audioMode: CaptureAudioMode) -> Bool {
+        !audioMode.isSilent
     }
 
     func start() {
@@ -65,10 +70,14 @@ final class CaptureInterruptionHandler {
                 let type = AVAudioSession.InterruptionType(rawValue: rawType)
             else { return }
             Task { @MainActor [weak self] in
+                guard let self else { return }
+                guard Self.shouldHandleAudioSessionInterruption(audioMode: self.currentAudioMode()) else {
+                    return
+                }
                 if type == .began {
-                    self?.onEvent?(.interrupted(.sessionInterrupted, message: "系统音频被来电或其他服务中断，正在安全结束当前分段。"))
+                    self.onEvent?(.interrupted(.sessionInterrupted, message: "系统音频被来电或其他服务中断，正在安全结束当前分段。"))
                 } else {
-                    self?.onEvent?(.interruptionEnded)
+                    self.onEvent?(.interruptionEnded)
                 }
             }
         })
