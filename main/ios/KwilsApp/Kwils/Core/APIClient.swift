@@ -5,6 +5,11 @@ protocol UserTokenProviding: Sendable {
     func userToken() async -> String?
 }
 
+protocol UserTokenStoring: UserTokenProviding {
+    func save(_ token: String) async throws
+    func clear() async
+}
+
 enum SecureTokenStoreError: LocalizedError {
     case writeFailed
 
@@ -13,7 +18,7 @@ enum SecureTokenStoreError: LocalizedError {
     }
 }
 
-actor SecureTokenStore: UserTokenProviding {
+actor SecureTokenStore: UserTokenStoring {
     static let shared = SecureTokenStore()
 
     private let service: String

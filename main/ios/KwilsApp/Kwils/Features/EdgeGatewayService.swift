@@ -176,44 +176,73 @@ protocol EdgeGatewayCredentialProviding: Sendable {
     func removeToken(for gatewayID: String) async
 }
 
-actor EdgeGatewayCredentialStore: EdgeGatewayCredentialProviding {
-    static let shared = EdgeGatewayCredentialStore()
-    private let service: String
+protocol EdgeGatewayKeychainStoring: Sendable {
+    func read(service: String, account: String) -> Data?
+    func write(_ data: Data, service: String, account: String)
+    func delete(service: String, account: String)
+}
 
-    init(service: String = "com.kwils.edge-gateway") {
-        self.service = service
-    }
-
-    func token(for gatewayID: String) -> String? {
-        var query = baseQuery(gatewayID)
+private struct SystemEdgeGatewayKeychain: EdgeGatewayKeychainStoring {
+    func read(service: String, account: String) -> Data? {
+        var query = baseQuery(service: service, account: account)
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
         var result: CFTypeRef?
-        guard
-            SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
-            let data = result as? Data
-        else { return nil }
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess else {
+            return nil
+        }
+        return result as? Data
+    }
+
+    func write(_ data: Data, service: String, account: String) {
+        delete(service: service, account: account)
+        var query = baseQuery(service: service, account: account)
+        query[kSecValueData as String] = data
+        SecItemAdd(query as CFDictionary, nil)
+    }
+
+    func delete(service: String, account: String) {
+        SecItemDelete(baseQuery(service: service, account: account) as CFDictionary)
+    }
+
+    private func baseQuery(service: String, account: String) -> [String: Any] {
+        [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        ]
+    }
+}
+
+actor EdgeGatewayCredentialStore: EdgeGatewayCredentialProviding {
+    static let shared = EdgeGatewayCredentialStore()
+    private let service: String
+    private let keychain: any EdgeGatewayKeychainStoring
+
+    init(service: String = "com.kwils.edge-gateway") {
+        self.service = service
+        self.keychain = SystemEdgeGatewayKeychain()
+    }
+
+    init(service: String = "com.kwils.edge-gateway", keychain: any EdgeGatewayKeychainStoring) {
+        self.service = service
+        self.keychain = keychain
+    }
+
+    func token(for gatewayID: String) -> String? {
+        guard let data = keychain.read(service: service, account: gatewayID) else {
+            return nil
+        }
         return String(data: data, encoding: .utf8)
     }
 
     func save(token: String, for gatewayID: String) {
-        removeToken(for: gatewayID)
-        var query = baseQuery(gatewayID)
-        query[kSecValueData as String] = Data(token.utf8)
-        SecItemAdd(query as CFDictionary, nil)
+        keychain.write(Data(token.utf8), service: service, account: gatewayID)
     }
 
     func removeToken(for gatewayID: String) {
-        SecItemDelete(baseQuery(gatewayID) as CFDictionary)
-    }
-
-    private func baseQuery(_ gatewayID: String) -> [String: Any] {
-        [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: gatewayID,
-            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        ]
+        keychain.delete(service: service, account: gatewayID)
     }
 }
 

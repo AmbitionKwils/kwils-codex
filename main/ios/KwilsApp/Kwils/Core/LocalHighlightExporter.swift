@@ -51,11 +51,29 @@ struct LocalHighlightExporter {
 
         let destination = try LocalHighlightFiles.makeURL(fileExtension: fileExtension)
         do {
-            try await session.export(to: destination, as: fileType)
+            try await Self.export(session: session, to: destination, as: fileType)
             return destination
         } catch {
             try? FileManager.default.removeItem(at: destination)
             throw error
+        }
+    }
+
+    private static func export(
+        session: AVAssetExportSession,
+        to destination: URL,
+        as fileType: AVFileType
+    ) async throws {
+        if #available(iOS 18.0, *) {
+            try await session.export(to: destination, as: fileType)
+            return
+        }
+
+        let box = HighlightExportSessionBox(session)
+        try await withTaskCancellationHandler {
+            try await box.exportLegacy(to: destination, as: fileType)
+        } onCancel: {
+            box.cancel()
         }
     }
 
@@ -84,6 +102,7 @@ struct LocalHighlightExporter {
         case clipRangeOutsideSource
         case exportSessionUnavailable
         case supportedFileTypeUnavailable
+        case exportFailed
 
         var errorDescription: String? {
             switch self {
@@ -96,6 +115,41 @@ struct LocalHighlightExporter {
             case .clipRangeOutsideSource: "高光片段超出了来源视频范围。"
             case .exportSessionUnavailable: "当前视频格式暂时无法创建导出任务。"
             case .supportedFileTypeUnavailable: "当前视频格式暂时无法导出为可分享文件。"
+            case .exportFailed: "高光片段导出失败，请稍后重试。"
+            }
+        }
+    }
+}
+
+private final class HighlightExportSessionBox: @unchecked Sendable {
+    private let session: AVAssetExportSession
+
+    init(_ session: AVAssetExportSession) {
+        self.session = session
+    }
+
+    func cancel() {
+        session.cancelExport()
+    }
+
+    func exportLegacy(to destination: URL, as fileType: AVFileType) async throws {
+        try Task.checkCancellation()
+        session.outputURL = destination
+        session.outputFileType = fileType
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            session.exportAsynchronously { [session] in
+                switch session.status {
+                case .completed:
+                    continuation.resume()
+                case .cancelled:
+                    continuation.resume(throwing: CancellationError())
+                case .failed:
+                    continuation.resume(throwing: session.error ?? LocalHighlightExporter.ExportError.exportFailed)
+                case .unknown, .waiting, .exporting:
+                    continuation.resume(throwing: session.error ?? LocalHighlightExporter.ExportError.exportFailed)
+                @unknown default:
+                    continuation.resume(throwing: session.error ?? LocalHighlightExporter.ExportError.exportFailed)
+                }
             }
         }
     }

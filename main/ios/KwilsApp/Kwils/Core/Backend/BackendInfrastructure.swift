@@ -183,11 +183,19 @@ protocol BackendServing: Sendable {
 
 actor BackendClient: BackendServing {
     private let apiClient: APIClient
-    private let tokenStore: SecureTokenStore
+    private let tokenStore: any UserTokenStoring
 
     init(
         apiClient: APIClient = APIClient(),
         tokenStore: SecureTokenStore = .shared
+    ) {
+        self.apiClient = apiClient
+        self.tokenStore = tokenStore
+    }
+
+    init(
+        apiClient: APIClient,
+        tokenStore: any UserTokenStoring
     ) {
         self.apiClient = apiClient
         self.tokenStore = tokenStore

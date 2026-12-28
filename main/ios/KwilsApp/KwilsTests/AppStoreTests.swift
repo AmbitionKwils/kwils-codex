@@ -97,10 +97,7 @@ final class AppStoreTests: XCTestCase {
         ]
 
         for testCase in cases {
-            let tokenStore = SecureTokenStore(
-                service: "com.kwils.tests.auth.\(UUID().uuidString)",
-                account: "user-token"
-            )
+            let tokenStore = InMemoryTokenStore()
             let lock = NSLock()
             var sessionAuthorization: String?
             URLProtocolStub.handler = { request in
@@ -3056,7 +3053,8 @@ private func makePost(
     liked: Bool = false,
     collected: Bool = false,
     likeCount: Int = 0,
-    collectCount: Int = 0
+    collectCount: Int = 0,
+    publicationStatus: PostPublicationStatus? = .published
 ) -> Post {
     Post(
         id: id,
@@ -3082,8 +3080,25 @@ private func makePost(
         authorName: "测试球友",
         authorAvatarPath: nil,
         authorVerified: false,
-        tags: ["训练"]
+        tags: ["训练"],
+        publicationStatus: publicationStatus
     )
+}
+
+private actor InMemoryTokenStore: UserTokenStoring {
+    private var token: String?
+
+    func userToken() -> String? {
+        token
+    }
+
+    func save(_ token: String) {
+        self.token = token
+    }
+
+    func clear() {
+        token = nil
+    }
 }
 
 private actor StaticTokenProvider: UserTokenProviding {
@@ -3239,7 +3254,12 @@ private final class FakeActivityRetryPerformer: ActivityRetryPerforming {
     func export(timelineID: UUID) -> ExportTask? {
         exportCalls.append(timelineID)
         guard exportProducesTask else { return nil }
-        let task = ActivityRetryServiceTests.makeExport(timelineID: timelineID, state: .queued, createdAt: Date())
+        let createdAt = exportTasks
+            .filter { $0.timelineID == timelineID }
+            .map(\.createdAt)
+            .max()
+            .map { $0.addingTimeInterval(1) } ?? Date()
+        let task = ActivityRetryServiceTests.makeExport(timelineID: timelineID, state: .queued, createdAt: createdAt)
         exportTasks.append(task)
         return task
     }

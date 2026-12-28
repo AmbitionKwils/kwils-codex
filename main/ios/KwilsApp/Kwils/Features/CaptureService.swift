@@ -1497,7 +1497,7 @@ final class CameraRecorder: NSObject, ObservableObject, @unchecked Sendable {
         )
         orientationLock.unlock()
 
-        let publish = { [weak self] in
+        let publish: () -> Void = { [weak self] in
             self?.publishOrientationStateOnMain(
                 label: label,
                 controlDegrees: controlDegrees,
@@ -1528,7 +1528,7 @@ final class CameraRecorder: NSObject, ObservableObject, @unchecked Sendable {
         )
         orientationLock.unlock()
 
-        let publish = { [weak self] in
+        let publish: () -> Void = { [weak self] in
             self?.publishOrientationStateOnMain(
                 label: label,
                 controlDegrees: controlDegrees,
