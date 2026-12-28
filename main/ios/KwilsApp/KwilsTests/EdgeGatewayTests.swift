@@ -93,8 +93,9 @@ final class EdgeGatewayTests: XCTestCase {
 
     func testKeychainCredentialPersistsAcrossStoreInstancesAndCanBeRevoked() async {
         let service = "com.kwils.edge-gateway.tests.\(UUID().uuidString)"
-        let first = EdgeGatewayCredentialStore(service: service)
-        let second = EdgeGatewayCredentialStore(service: service)
+        let keychain = InMemoryEdgeGatewayKeychain()
+        let first = EdgeGatewayCredentialStore(service: service, keychain: keychain)
+        let second = EdgeGatewayCredentialStore(service: service, keychain: keychain)
         let gatewayID = "gateway-keychain-persistence"
 
         await first.save(token: "ephemeral-test-token", for: gatewayID)
@@ -199,6 +200,28 @@ private actor TestGatewayCredentials: EdgeGatewayCredentialProviding {
     func token(for gatewayID: String) -> String? { tokens[gatewayID] }
     func save(token: String, for gatewayID: String) { tokens[gatewayID] = token }
     func removeToken(for gatewayID: String) { tokens.removeValue(forKey: gatewayID) }
+}
+
+private final class InMemoryEdgeGatewayKeychain: EdgeGatewayKeychainStoring, @unchecked Sendable {
+    private struct Key: Hashable {
+        let service: String
+        let account: String
+    }
+
+    private let lock = NSLock()
+    private var items: [Key: Data] = [:]
+
+    func read(service: String, account: String) -> Data? {
+        lock.withLock { items[Key(service: service, account: account)] }
+    }
+
+    func write(_ data: Data, service: String, account: String) {
+        lock.withLock { items[Key(service: service, account: account)] = data }
+    }
+
+    func delete(service: String, account: String) {
+        lock.withLock { _ = items.removeValue(forKey: Key(service: service, account: account)) }
+    }
 }
 
 private final class EdgeGatewayURLProtocolStub: URLProtocol {
