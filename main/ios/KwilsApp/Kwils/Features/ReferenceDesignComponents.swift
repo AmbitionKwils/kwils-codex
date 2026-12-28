@@ -9,7 +9,16 @@ enum ReferenceDesign {
     static let secondary = Color.adaptive(light: Palette.textSecondaryLight, dark: Palette.textSecondaryDark)
     static let tertiary = Color.adaptive(light: Palette.textTertiaryLight, dark: Palette.textTertiaryDark)
     static let canvas = Color.adaptive(light: Palette.canvasLight, dark: Palette.canvasDark)
+    static let surface = Brand.surface
     static let line = Color.adaptive(light: Palette.hairlineLight, dark: Palette.hairlineDark)
+    static let onMedia = Brand.onMedia
+    static let onAccent = Brand.onAccent
+    static let statusSuccess = Brand.statusSuccess
+    static let statusWarning = Brand.statusWarning
+    static let statusCritical = Brand.statusCritical
+    static let statusActiveCapture = Brand.statusActiveCapture
+    static let statusInfo = Brand.statusInfo
+    static let accentGuide = Brand.accentGuide
     static let cardRadius: CGFloat = 16
 }
 
@@ -116,7 +125,7 @@ struct ReferenceCard<Content: View>: View {
 
     var body: some View {
         content
-            .background(Color.white, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
+            .background(ReferenceDesign.surface, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
             .overlay {
                 RoundedRectangle(cornerRadius: radius, style: .continuous)
                     .stroke(ReferenceDesign.line, lineWidth: 0.8)
@@ -177,6 +186,8 @@ struct ReferenceIconButton: View {
                         Circle().fill(Color.red).frame(width: 7, height: 7).offset(x: -2, y: 2)
                     }
                 }
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }

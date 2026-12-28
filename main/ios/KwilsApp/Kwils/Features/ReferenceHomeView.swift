@@ -138,27 +138,27 @@ struct ReferenceHomeView: View {
                         )
                         Spacer()
                         Text(snapshot.primaryAction.heroState.supportingBadge)
-                            .font(.system(size: 11, weight: .bold))
-                            .foregroundStyle(.white.opacity(0.72))
+                            .font(.caption2.weight(.bold))
+                            .foregroundStyle(ReferenceDesign.onMedia.opacity(0.72))
                             .padding(.horizontal, 10)
                             .frame(height: 28)
-                            .background(Color.white.opacity(0.1), in: Capsule())
+                            .background(ReferenceDesign.onMedia.opacity(0.1), in: Capsule())
                     }
 
                     Spacer(minLength: 0)
 
                     VStack(alignment: .leading, spacing: 8) {
                         Text(snapshot.primaryAction.heroState.eyebrow)
-                            .font(.system(size: 12, weight: .bold))
-                            .foregroundStyle(.white.opacity(0.64))
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(ReferenceDesign.onMedia.opacity(0.64))
 
                         Text(snapshot.primaryAction.title)
-                            .font(.system(size: 32, weight: .black))
-                            .foregroundStyle(.white)
+                            .font(.largeTitle.weight(.black))
+                            .foregroundStyle(ReferenceDesign.onMedia)
 
                         if let courtName = currentCourtName {
                             Label(courtName, systemImage: "mappin.and.ellipse")
-                                .font(.system(size: 13, weight: .semibold))
+                                .font(.footnote.weight(.semibold))
                                 .foregroundStyle(ReferenceDesign.lime)
                                 .lineLimit(1)
                         }
@@ -166,13 +166,13 @@ struct ReferenceHomeView: View {
                         if let activeCapture = snapshot.activeCapture {
                             TimelineView(.periodic(from: activeCapture.startedAt, by: 1)) { context in
                                 Text(Self.elapsedText(from: activeCapture.startedAt, to: context.date))
-                                    .font(.system(size: 18, weight: .bold, design: .monospaced))
-                                    .foregroundStyle(.white)
+                                    .font(.title3.monospaced().weight(.bold))
+                                    .foregroundStyle(ReferenceDesign.onMedia)
                             }
                         } else {
                             Text(snapshot.primaryAction.detail)
-                                .font(.system(size: 13, weight: .medium))
-                                .foregroundStyle(.white.opacity(0.82))
+                                .font(.footnote.weight(.medium))
+                                .foregroundStyle(ReferenceDesign.onMedia.opacity(0.82))
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }
@@ -182,15 +182,15 @@ struct ReferenceHomeView: View {
                             Image(systemName: "video.circle.fill")
                             Text(snapshot.primaryAction.buttonTitle)
                         }
-                        .font(.system(size: 16, weight: .bold))
-                        .foregroundStyle(ReferenceDesign.ink)
+                        .font(.callout.weight(.bold))
+                        .foregroundStyle(ReferenceDesign.onAccent)
                         .padding(.horizontal, 18)
-                        .frame(height: 48)
+                        .frame(minHeight: 48)
                         .background(ReferenceDesign.lime, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
 
                         Text(snapshot.primaryMessage)
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(.white.opacity(0.7))
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(ReferenceDesign.onMedia.opacity(0.7))
                             .multilineTextAlignment(.leading)
                     }
                 }
@@ -211,8 +211,8 @@ struct ReferenceHomeView: View {
                 Text(snapshot.isOffline ? "离线 · 展示缓存数据" : "缓存数据")
                 Text(cachedAt.formatted(.dateTime.hour().minute()))
             }
-            .font(.system(size: 10, weight: .semibold))
-            .foregroundStyle(snapshot.isOffline ? Color(hex: 0xFFB547) : ReferenceDesign.tertiary)
+            .font(.caption2.weight(.semibold))
+            .foregroundStyle(snapshot.isOffline ? ReferenceDesign.statusWarning : ReferenceDesign.tertiary)
             .accessibilityIdentifier("kwils.today.cache-status")
         }
     }
@@ -226,21 +226,21 @@ struct ReferenceHomeView: View {
                 ReferenceCard {
                     HStack(spacing: 12) {
                         Image(systemName: failedCount > 0 ? "exclamationmark.arrow.triangle.2.circlepath" : "arrow.triangle.2.circlepath")
-                            .font(.system(size: 18, weight: .bold))
-                            .foregroundStyle(failedCount > 0 ? Color(hex: 0xFF6B5A) : Color(hex: 0x2E8BFF))
+                            .font(.title3.weight(.bold))
+                            .foregroundStyle(failedCount > 0 ? ReferenceDesign.statusCritical : ReferenceDesign.statusInfo)
                             .frame(width: 42, height: 42)
                             .background(ReferenceDesign.canvas, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                         VStack(alignment: .leading, spacing: 4) {
                             Text("后台活动")
-                                .font(.system(size: 14, weight: .bold))
+                                .font(.subheadline.weight(.bold))
                                 .foregroundStyle(ReferenceDesign.ink)
                             Text(failedCount > 0 ? "\(failedCount) 个任务需要处理" : "\(activeCount) 个任务处理中")
-                                .font(.system(size: 11, weight: .medium))
+                                .font(.caption2.weight(.medium))
                                 .foregroundStyle(ReferenceDesign.secondary)
                         }
                         Spacer()
                         Image(systemName: "chevron.right")
-                            .font(.system(size: 12, weight: .bold))
+                            .font(.caption.weight(.bold))
                             .foregroundStyle(ReferenceDesign.tertiary)
                     }
                     .padding(14)
@@ -261,20 +261,20 @@ struct ReferenceHomeView: View {
                         ForEach(Array(snapshot.timeline.enumerated()), id: \.element.id) { index, event in
                             HStack(alignment: .top, spacing: 12) {
                                 Text(event.timestamp.formatted(.dateTime.hour().minute()))
-                                    .font(.system(size: 11, weight: .bold, design: .monospaced))
+                                    .font(.caption2.monospaced().weight(.bold))
                                     .foregroundStyle(ReferenceDesign.secondary)
-                                    .frame(width: 42, alignment: .leading)
+                                    .frame(minWidth: 42, alignment: .leading)
                                 Circle()
                                     .fill(event.kind.tone)
                                     .frame(width: 8, height: 8)
                                     .padding(.top, 4)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(event.title)
-                                        .font(.system(size: 13, weight: .bold))
+                                        .font(.footnote.weight(.bold))
                                         .foregroundStyle(ReferenceDesign.ink)
                                     if let detail = event.detail {
                                         Text(detail)
-                                            .font(.system(size: 10, weight: .medium))
+                                            .font(.caption2.weight(.medium))
                                             .foregroundStyle(ReferenceDesign.secondary)
                                     }
                                 }
@@ -316,12 +316,12 @@ struct ReferenceHomeView: View {
 
                 VStack(alignment: .leading, spacing: 8) {
                     Text(session.title)
-                        .font(.system(size: 16, weight: .bold))
+                        .font(.callout.weight(.bold))
                         .foregroundStyle(ReferenceDesign.ink)
                         .lineLimit(2)
 
                     Label(session.venue ?? "未记录场地", systemImage: "mappin.and.ellipse")
-                        .font(.system(size: 11, weight: .medium))
+                        .font(.caption2.weight(.medium))
                         .foregroundStyle(ReferenceDesign.secondary)
                         .lineLimit(1)
 
@@ -346,10 +346,10 @@ struct ReferenceHomeView: View {
                             Text("进入回放")
                             Image(systemName: "arrow.right")
                         }
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(ReferenceDesign.ink)
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(ReferenceDesign.onAccent)
                         .padding(.horizontal, 12)
-                        .frame(height: 36)
+                        .frame(minHeight: 44)
                         .background(ReferenceDesign.lime.opacity(0.95), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
                     }
                     .buttonStyle(.plain)
@@ -373,16 +373,16 @@ struct ReferenceHomeView: View {
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .stroke(Color.white.opacity(0.18), lineWidth: 1)
+                .stroke(ReferenceDesign.onMedia.opacity(0.18), lineWidth: 1)
         }
         .overlay(alignment: .center) {
             Circle()
-                .fill(.white)
+                .fill(ReferenceDesign.onMedia)
                 .frame(width: 36, height: 36)
                 .overlay {
                     Image(systemName: "play.fill")
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(.black)
+                        .font(.footnote.weight(.bold))
+                        .foregroundStyle(Brand.graphite)
                         .offset(x: 1)
                 }
         }
@@ -397,10 +397,10 @@ struct ReferenceHomeView: View {
                         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                     VStack(alignment: .leading, spacing: 6) {
                         Text("还没有最近一场")
-                            .font(.system(size: 16, weight: .bold))
+                            .font(.callout.weight(.bold))
                             .foregroundStyle(ReferenceDesign.ink)
                         Text("先完成一段真实录像，首页会在这里保留最近一次素材和回放入口。")
-                            .font(.system(size: 12, weight: .medium))
+                            .font(.caption.weight(.medium))
                             .foregroundStyle(ReferenceDesign.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -411,10 +411,10 @@ struct ReferenceHomeView: View {
                         Image(systemName: "video.circle.fill")
                         Text("开始第一次录制")
                     }
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(ReferenceDesign.ink)
+                    .font(.footnote.weight(.bold))
+                    .foregroundStyle(ReferenceDesign.onAccent)
                     .padding(.horizontal, 14)
-                    .frame(height: 40)
+                    .frame(minHeight: 44)
                     .background(ReferenceDesign.lime, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 }
                 .buttonStyle(.plain)
@@ -438,21 +438,21 @@ struct ReferenceHomeView: View {
                     icon: "play.rectangle.fill",
                     title: "本地回放",
                     detail: snapshot.lastSession == nil ? "暂无可回放素材" : "进入最近素材与回放库",
-                    color: Color(hex: 0x1EAD63),
+                    color: ReferenceDesign.statusSuccess,
                     action: openLibrary
                 )
                 quickAction(
                     icon: "square.and.arrow.up.fill",
                     title: "快速分享",
                     detail: snapshot.lastSession == nil ? "需要先有一条录像" : "从最近录像进入分享",
-                    color: Color(hex: 0x2E8BFF),
+                    color: ReferenceDesign.statusInfo,
                     action: quickShare
                 )
                 quickAction(
                     icon: "questionmark.circle.fill",
                     title: "录制帮助",
                     detail: "了解授权、机位与录制流程",
-                    color: Color(hex: 0x8A63FF),
+                    color: ReferenceDesign.accentGuide,
                     action: { store.notice = "进入录像页后可查看权限与机位帮助。" }
                 )
             }
@@ -469,17 +469,17 @@ struct ReferenceHomeView: View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: 10) {
                 Image(systemName: icon)
-                    .font(.system(size: 18, weight: .bold))
+                    .font(.title3.weight(.bold))
                     .foregroundStyle(color)
                     .frame(width: 40, height: 40)
                     .background(color.opacity(0.12), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
 
                 Text(title)
-                    .font(.system(size: 14, weight: .bold))
+                    .font(.subheadline.weight(.bold))
                     .foregroundStyle(ReferenceDesign.ink)
 
                 Text(detail)
-                    .font(.system(size: 10, weight: .medium))
+                    .font(.caption2.weight(.medium))
                     .foregroundStyle(ReferenceDesign.secondary)
                     .multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -487,7 +487,7 @@ struct ReferenceHomeView: View {
             }
             .padding(14)
             .frame(maxWidth: .infinity, minHeight: 128, alignment: .topLeading)
-            .background(.white, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .background(ReferenceDesign.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             .overlay {
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .stroke(ReferenceDesign.line, lineWidth: 1)
@@ -512,23 +512,23 @@ struct ReferenceHomeView: View {
     private func statTile(_ title: String, _ value: String, _ suffix: String?) -> some View {
         VStack(alignment: .leading, spacing: 5) {
             Text(title)
-                .font(.system(size: 11, weight: .bold))
+                .font(.caption2.weight(.bold))
                 .foregroundStyle(ReferenceDesign.secondary)
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Text(value)
-                    .font(.system(size: 22, weight: .black))
+                    .font(.title2.weight(.black))
                     .foregroundStyle(ReferenceDesign.ink)
                     .monospacedDigit()
                 if let suffix {
                     Text(suffix)
-                        .font(.system(size: 10, weight: .bold))
+                        .font(.caption2.weight(.bold))
                         .foregroundStyle(ReferenceDesign.tertiary)
                 }
             }
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.white, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .background(ReferenceDesign.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .stroke(ReferenceDesign.line, lineWidth: 1)
@@ -544,10 +544,10 @@ struct ReferenceHomeView: View {
                         HStack {
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(snapshot.deviceIssueCount == 0 ? "All Systems Ready" : "\(snapshot.deviceIssueCount) Issue")
-                                    .font(.system(size: 17, weight: .bold))
+                                    .font(.headline.weight(.bold))
                                     .foregroundStyle(ReferenceDesign.ink)
                                 Text("点击查看 Device Detail")
-                                    .font(.system(size: 10, weight: .medium))
+                                    .font(.caption2.weight(.medium))
                                     .foregroundStyle(ReferenceDesign.secondary)
                             }
                             Spacer()
@@ -568,15 +568,15 @@ struct ReferenceHomeView: View {
     private func deviceRow(_ device: TodayDeviceSummary) -> some View {
         HStack(spacing: 10) {
             Image(systemName: device.icon)
-                .font(.system(size: 15, weight: .bold))
-                .foregroundStyle(.white)
+                .font(.subheadline.weight(.bold))
+                .foregroundStyle(ReferenceDesign.onMedia)
                 .frame(width: 34, height: 34)
                 .background(device.tone.color, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
 
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
                     Text(device.name)
-                        .font(.system(size: 13, weight: .bold))
+                        .font(.footnote.weight(.bold))
                         .foregroundStyle(ReferenceDesign.ink)
                     ReferencePill(
                         text: device.role,
@@ -604,7 +604,7 @@ struct ReferenceHomeView: View {
             Image(systemName: icon)
             Text(text)
         }
-        .font(.system(size: 10, weight: .semibold))
+        .font(.caption2.weight(.semibold))
         .foregroundStyle(ReferenceDesign.secondary)
     }
 
@@ -616,20 +616,20 @@ struct ReferenceHomeView: View {
     ) -> some View {
         HStack(spacing: 6) {
             Image(systemName: icon)
-                .font(.system(size: 11, weight: .bold))
+                .font(.caption2.weight(.bold))
             Text(text)
-                .font(.system(size: 11, weight: .bold))
+                .font(.caption2.weight(.bold))
         }
-        .foregroundStyle(dark ? .white : tone)
+        .foregroundStyle(dark ? ReferenceDesign.onMedia : tone)
         .padding(.horizontal, 10)
         .frame(height: 30)
         .background(
-            dark ? Color.white.opacity(0.12) : tone.opacity(0.12),
+            dark ? ReferenceDesign.onMedia.opacity(0.12) : tone.opacity(0.12),
             in: Capsule()
         )
         .overlay {
             Capsule()
-                .stroke(dark ? Color.white.opacity(0.14) : tone.opacity(0.18), lineWidth: 1)
+                .stroke(dark ? ReferenceDesign.onMedia.opacity(0.14) : tone.opacity(0.18), lineWidth: 1)
         }
     }
 
@@ -638,7 +638,7 @@ struct ReferenceHomeView: View {
             Image(systemName: systemImage)
             Text(text)
         }
-        .font(.system(size: 10, weight: .semibold))
+        .font(.caption2.weight(.semibold))
         .foregroundStyle(ReferenceDesign.secondary)
         .padding(.horizontal, 8)
         .frame(height: 26)
@@ -1222,8 +1222,10 @@ struct TodayAggregator {
     }
 
     private func deviceSummary() -> [TodayDeviceSummary] {
+        var usedIDs: Set<String> = []
         var rows = deviceStateStore.cameraSources.prefix(2).enumerated().map { index, source in
             TodayDeviceSummary(
+                id: TodayDeviceSummary.stableID(for: source.source.id, slotIndex: index, usedIDs: &usedIDs),
                 name: "Cam \(index + 1)",
                 role: roleText(source.source.role, isPrimary: index == 0),
                 battery: source.batteryLevel.map { "\($0)%" } ?? "--",
@@ -1236,6 +1238,7 @@ struct TodayAggregator {
         if rows.count == 1 {
             rows.append(
                 TodayDeviceSummary(
+                    id: TodayDeviceSummary.placeholderSecondaryCameraID,
                     name: "Cam 2",
                     role: "待接入",
                     battery: "--",
@@ -1249,6 +1252,7 @@ struct TodayAggregator {
         if rows.isEmpty {
             rows.append(
                 TodayDeviceSummary(
+                    id: TodayDeviceSummary.placeholderNoDeviceID,
                     name: "没有可用设备",
                     role: "待检查",
                     battery: "--",
@@ -1497,7 +1501,7 @@ struct RecordingReadiness: Codable, Hashable, Sendable {
                 heroTitle: "正在连接",
                 heroDetail: "正在确认本机镜头、权限、存储和外部机位。",
                 supportingBadge: "3 秒内给出录制判断",
-                tone: Color(hex: 0xFFB547),
+                tone: ReferenceDesign.statusWarning,
                 headerIcon: "arrow.triangle.2.circlepath",
                 ctaTitle: "进入 Record",
                 ctaHint: "检查完成后可立即进入 Record"
@@ -1509,7 +1513,7 @@ struct RecordingReadiness: Codable, Hashable, Sendable {
                 heroTitle: "准备就绪",
                 heroDetail: "\(readyCameraCount) 个机位已连接",
                 supportingBadge: "1 次点击进入 Record",
-                tone: Color(hex: 0x1EAD63),
+                tone: ReferenceDesign.statusSuccess,
                 headerIcon: "checkmark.circle.fill",
                 ctaTitle: "开始录制",
                 ctaHint: "开始录制"
@@ -1522,7 +1526,7 @@ struct RecordingReadiness: Codable, Hashable, Sendable {
                 heroTitle: "可以录制",
                 heroDetail: message,
                 supportingBadge: "使用主机位继续",
-                tone: Color(hex: 0xFFB547),
+                tone: ReferenceDesign.statusWarning,
                 headerIcon: "dot.radiowaves.left.and.right",
                 ctaTitle: "开始录制",
                 ctaHint: "使用主机位继续"
@@ -1535,7 +1539,7 @@ struct RecordingReadiness: Codable, Hashable, Sendable {
                 heroTitle: "暂时无法录制",
                 heroDetail: message,
                 supportingBadge: "进入 Record 处理预检",
-                tone: Color(hex: 0xFF6B5A),
+                tone: ReferenceDesign.statusCritical,
                 headerIcon: "exclamationmark.triangle.fill",
                 ctaTitle: issues.contains(.cameraPermissionDenied) ? "去设置" : "查看问题",
                 ctaHint: "Record 将执行正式 Preflight"
@@ -1557,7 +1561,10 @@ struct TodayReadinessPresentation {
 }
 
 struct TodayDeviceSummary: Identifiable, Codable, Hashable, Sendable {
-    let id: UUID
+    static let placeholderSecondaryCameraID = "placeholder-cam-2"
+    static let placeholderNoDeviceID = "placeholder-no-device"
+
+    let id: String
     let name: String
     let role: String
     let battery: String
@@ -1567,7 +1574,7 @@ struct TodayDeviceSummary: Identifiable, Codable, Hashable, Sendable {
     let icon: String
 
     init(
-        id: UUID = UUID(),
+        id: String,
         name: String,
         role: String,
         battery: String,
@@ -1584,6 +1591,14 @@ struct TodayDeviceSummary: Identifiable, Codable, Hashable, Sendable {
         self.signal = signal
         self.tone = tone
         self.icon = icon
+    }
+
+    static func stableID(for rawSourceID: String, slotIndex: Int, usedIDs: inout Set<String>) -> String {
+        let trimmed = rawSourceID.trimmingCharacters(in: .whitespacesAndNewlines)
+        let base = trimmed.isEmpty ? "camera-slot-\(slotIndex + 1)" : trimmed
+        let resolved = usedIDs.contains(base) ? "\(base)#slot-\(slotIndex + 1)" : base
+        usedIDs.insert(resolved)
+        return resolved
     }
 }
 
@@ -1801,9 +1816,11 @@ extension TodaySnapshot {
     private static let unavailableHealth = DeviceHealth(deviceId: "cam-1", connectionState: .disconnected, batteryLevel: nil, storageAvailableBytes: nil, temperatureCelsius: nil, signalStrength: nil, clockOffsetMilliseconds: nil, lastSeenAt: nil, issues: [.unavailable])
 
     private static func fixtureDeviceSummary(readiness: RecordingReadiness, health: [DeviceHealth]) -> [TodayDeviceSummary] {
-        health.enumerated().map { index, device in
+        var usedIDs: Set<String> = []
+        return health.enumerated().map { index, device in
             let ready = device.connectionState == .ready && device.issues.isEmpty
             return TodayDeviceSummary(
+                id: TodayDeviceSummary.stableID(for: device.deviceId, slotIndex: index, usedIDs: &usedIDs),
                 name: "Cam \(index + 1)",
                 role: index == 0 ? "主机位" : "全景",
                 battery: device.batteryLevel.map { "\($0)%" } ?? "--",

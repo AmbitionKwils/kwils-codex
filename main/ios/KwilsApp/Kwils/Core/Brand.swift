@@ -18,6 +18,16 @@ enum Brand {
     static let textSecondary = Color.adaptive(light: Palette.textSecondaryLight, dark: Palette.textSecondaryDark)
     static let textTertiary = Color.adaptive(light: Palette.textTertiaryLight, dark: Palette.textTertiaryDark)
 
+    // MARK: Semantic status & media foreground tokens
+    static let onMedia = Color.adaptive(light: Palette.surfaceLight, dark: Palette.surfaceLight)
+    static let onAccent = graphite
+    static let statusSuccess = Color.adaptive(light: Palette.statusSuccess, dark: Palette.statusSuccess)
+    static let statusWarning = Color.adaptive(light: Palette.statusWarning, dark: Palette.statusWarning)
+    static let statusCritical = Color.adaptive(light: Palette.statusCritical, dark: Palette.statusCritical)
+    static let statusActiveCapture = Color.adaptive(light: Palette.statusActiveCapture, dark: Palette.statusActiveCapture)
+    static let statusInfo = Color.adaptive(light: Palette.statusInfo, dark: Palette.statusInfo)
+    static let accentGuide = Color.adaptive(light: Palette.accentGuide, dark: Palette.accentGuide)
+
     // 品牌色、状态色、graphite / navy、渐变保持固定，不随深浅色变化：
     // 它们在强制深色的录像页面里也在用，改了会立刻影响现有界面。
 
@@ -92,6 +102,12 @@ enum Palette {
     static let textSecondaryDark: UInt = 0xA1A1A6
     static let textTertiaryLight: UInt = 0x999999
     static let textTertiaryDark: UInt = 0x6E6E73
+    static let statusSuccess: UInt = 0x1EAD63
+    static let statusWarning: UInt = 0xFFB547
+    static let statusCritical: UInt = 0xFF6B5A
+    static let statusActiveCapture: UInt = 0xFF5C4D
+    static let statusInfo: UInt = 0x2E8BFF
+    static let accentGuide: UInt = 0x8A63FF
 }
 
 extension Color {
