@@ -1285,7 +1285,7 @@ final class MediaStoreTests: XCTestCase {
             .appendingPathComponent(UUID().uuidString)
             .appendingPathExtension("mov")
         do {
-            try await session.export(to: outputURL, as: .mov)
+            try await exportTestMOV(session: session, to: outputURL)
             return outputURL
         } catch {
             try? FileManager.default.removeItem(at: outputURL)
@@ -2503,5 +2503,65 @@ private struct MediaDeletionExportService: ExportServing {
         progress(1)
         let size = (try? FileManager.default.attributesOfItem(atPath: outputURL.path)[.size] as? Int64) ?? 0
         return .success(ExportArtifact(localPath: outputURL.path, duration: draft.totalDuration, byteSize: size))
+    }
+}
+
+private func exportTestMOV(session: AVAssetExportSession, to outputURL: URL) async throws {
+    if #available(iOS 18.0, *) {
+        try await session.export(to: outputURL, as: .mov)
+        return
+    }
+
+    let box = TestExportSessionBox(session)
+    try await withTaskCancellationHandler {
+        try await box.exportLegacyMOV(to: outputURL)
+    } onCancel: {
+        box.cancel()
+    }
+}
+
+private final class TestExportSessionBox: @unchecked Sendable {
+    private let session: AVAssetExportSession
+
+    init(_ session: AVAssetExportSession) {
+        self.session = session
+    }
+
+    func cancel() {
+        session.cancelExport()
+    }
+
+    func exportLegacyMOV(to outputURL: URL) async throws {
+        try Task.checkCancellation()
+        session.outputURL = outputURL
+        session.outputFileType = .mov
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            session.exportAsynchronously { [session] in
+                switch session.status {
+                case .completed:
+                    continuation.resume()
+                case .cancelled:
+                    continuation.resume(throwing: CancellationError())
+                case .failed:
+                    continuation.resume(throwing: session.error ?? MediaError(
+                        code: "EXPORT_FAILED",
+                        message: "测试视频导出失败。",
+                        recoverable: false
+                    ))
+                case .unknown, .waiting, .exporting:
+                    continuation.resume(throwing: session.error ?? MediaError(
+                        code: "EXPORT_FAILED",
+                        message: "测试视频导出未完成（状态：\(session.status.rawValue)）。",
+                        recoverable: false
+                    ))
+                @unknown default:
+                    continuation.resume(throwing: session.error ?? MediaError(
+                        code: "EXPORT_FAILED",
+                        message: "测试视频导出状态异常（状态：\(session.status.rawValue)）。",
+                        recoverable: false
+                    ))
+                }
+            }
+        }
     }
 }
