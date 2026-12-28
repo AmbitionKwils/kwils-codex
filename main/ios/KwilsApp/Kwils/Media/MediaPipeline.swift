@@ -216,6 +216,40 @@ private final class MediaExportCancellationBox: @unchecked Sendable {
     func cancel() {
         session.cancelExport()
     }
+
+    func exportLegacy(to outputURL: URL, as outputType: AVFileType) async throws {
+        try Task.checkCancellation()
+        session.outputURL = outputURL
+        session.outputFileType = outputType
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            session.exportAsynchronously { [session] in
+                switch session.status {
+                case .completed:
+                    continuation.resume()
+                case .cancelled:
+                    continuation.resume(throwing: CancellationError())
+                case .failed:
+                    continuation.resume(throwing: session.error ?? MediaError(
+                        code: "EXPORT_FAILED",
+                        message: "视频导出失败。",
+                        recoverable: true
+                    ))
+                case .unknown, .waiting, .exporting:
+                    continuation.resume(throwing: session.error ?? MediaError(
+                        code: "EXPORT_FAILED",
+                        message: "视频导出未完成（状态：\(session.status.rawValue)）。",
+                        recoverable: true
+                    ))
+                @unknown default:
+                    continuation.resume(throwing: session.error ?? MediaError(
+                        code: "EXPORT_FAILED",
+                        message: "视频导出状态异常（状态：\(session.status.rawValue)）。",
+                        recoverable: true
+                    ))
+                }
+            }
+        }
+    }
 }
 
 struct DefaultExportService: ExportServing {
@@ -373,7 +407,11 @@ struct DefaultExportService: ExportServing {
 
         do {
             try await withTaskCancellationHandler {
-                try await session.export(to: outURL, as: outputType)
+                if #available(iOS 18.0, *) {
+                    try await session.export(to: outURL, as: outputType)
+                } else {
+                    try await cancellationBox.exportLegacy(to: outURL, as: outputType)
+                }
             } onCancel: {
                 cancellationBox.cancel()
             }

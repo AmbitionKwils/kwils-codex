@@ -663,7 +663,7 @@ actor HighlightRenderService {
             throw HighlightRenderError.exportFailed
         }
         do {
-            try await exporter.export(to: outputURL, as: .mov)
+            try await exportHighlightMOV(exporter: exporter, to: outputURL)
         } catch {
             try? FileManager.default.removeItem(at: outputURL)
             throw HighlightRenderError.exportFailed
@@ -785,7 +785,7 @@ actor DirectorRenderService {
         }
         exporter.videoComposition = videoComposition
         do {
-            try await exporter.export(to: outputURL, as: .mov)
+            try await exportHighlightMOV(exporter: exporter, to: outputURL)
         } catch {
             try? FileManager.default.removeItem(at: outputURL)
             throw HighlightRenderError.exportFailed
@@ -895,5 +895,53 @@ actor DirectorRenderService {
             .concatenating(CGAffineTransform(translationX: -orientedBounds.minX, y: -orientedBounds.minY))
             .concatenating(CGAffineTransform(scaleX: scale, y: scale))
             .concatenating(CGAffineTransform(translationX: x, y: y))
+    }
+}
+
+private func exportHighlightMOV(exporter: AVAssetExportSession, to outputURL: URL) async throws {
+    if #available(iOS 18.0, *) {
+        try await exporter.export(to: outputURL, as: .mov)
+        return
+    }
+
+    let box = HighlightPipelineExportBox(exporter)
+    try await withTaskCancellationHandler {
+        try await box.exportLegacyMOV(to: outputURL)
+    } onCancel: {
+        box.cancel()
+    }
+}
+
+private final class HighlightPipelineExportBox: @unchecked Sendable {
+    private let session: AVAssetExportSession
+
+    init(_ session: AVAssetExportSession) {
+        self.session = session
+    }
+
+    func cancel() {
+        session.cancelExport()
+    }
+
+    func exportLegacyMOV(to outputURL: URL) async throws {
+        try Task.checkCancellation()
+        session.outputURL = outputURL
+        session.outputFileType = .mov
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            session.exportAsynchronously { [session] in
+                switch session.status {
+                case .completed:
+                    continuation.resume()
+                case .cancelled:
+                    continuation.resume(throwing: CancellationError())
+                case .failed:
+                    continuation.resume(throwing: session.error ?? HighlightRenderError.exportFailed)
+                case .unknown, .waiting, .exporting:
+                    continuation.resume(throwing: session.error ?? HighlightRenderError.exportFailed)
+                @unknown default:
+                    continuation.resume(throwing: session.error ?? HighlightRenderError.exportFailed)
+                }
+            }
+        }
     }
 }

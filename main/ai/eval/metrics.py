@@ -154,7 +154,11 @@ def coerce_rally(item: RallySegment | Mapping[str, Any]) -> RallySegment:
     if not isinstance(item, Mapping):
         raise ValueError(f"Unsupported rally item type: {type(item).__name__}")
     start, end = _extract_start_end(item)
-    conf_raw = item.get("confidence", item.get("score"))
+    conf_raw = item.get("confidence")
+    if conf_raw is None:
+        score_raw = item.get("score")
+        if score_raw is not None and not isinstance(score_raw, Mapping):
+            conf_raw = score_raw
     conf = _validate_finite_number(conf_raw, "confidence") if conf_raw is not None else None
     return RallySegment(
         start_time=start,
@@ -162,7 +166,7 @@ def coerce_rally(item: RallySegment | Mapping[str, Any]) -> RallySegment:
         rally_id=item.get("rally_id", item.get("id")),
         confidence=conf,
         strokes=item.get("strokes"),
-        winner=item.get("winner"),
+        winner=item.get("winner", item.get("scorer")),
         reason=item.get("reason"),
     )
 
@@ -260,18 +264,53 @@ def evaluate_rally_segmentation(
         matched_gts.add(g_idx)
         pred = preds[p_idx]
         gt = gts[g_idx]
-        boundary_err = (abs(pred.start_time - gt.start_time) + abs(pred.end_time - gt.end_time)) / 2.0
+        start_err = abs(pred.start_time - gt.start_time)
+        end_err = abs(pred.end_time - gt.end_time)
+        boundary_err = (start_err + end_err) / 2.0
         matches.append(
             {
                 "pred_index": p_idx,
                 "gt_index": g_idx,
                 "gt_rally_id": gt.rally_id,
+                "pred_rally_id": pred.rally_id,
                 "pred_start_time": pred.start_time,
                 "pred_end_time": pred.end_time,
                 "gt_start_time": gt.start_time,
                 "gt_end_time": gt.end_time,
                 "tiou": round(score, 6),
+                "start_error_sec": round(start_err, 6),
+                "end_error_sec": round(end_err, 6),
                 "boundary_error_sec": round(boundary_err, 6),
+            }
+        )
+
+    false_positives: list[dict[str, Any]] = []
+    for p_idx, pred in enumerate(preds):
+        if p_idx in matched_preds:
+            continue
+        best_gt_tiou = max((temporal_iou(pred, gt) for gt in gts), default=0.0)
+        false_positives.append(
+            {
+                "pred_index": p_idx,
+                "pred_rally_id": pred.rally_id,
+                "start_time": pred.start_time,
+                "end_time": pred.end_time,
+                "best_gt_tiou": round(best_gt_tiou, 6),
+            }
+        )
+
+    false_negatives: list[dict[str, Any]] = []
+    for g_idx, gt in enumerate(gts):
+        if g_idx in matched_gts:
+            continue
+        best_pred_tiou = max((temporal_iou(pred, gt) for pred in preds), default=0.0)
+        false_negatives.append(
+            {
+                "gt_index": g_idx,
+                "gt_rally_id": gt.rally_id,
+                "start_time": gt.start_time,
+                "end_time": gt.end_time,
+                "best_pred_tiou": round(best_pred_tiou, 6),
             }
         )
 
@@ -283,6 +322,12 @@ def evaluate_rally_segmentation(
     recall = tp / (tp + fn) if (tp + fn) > 0 else 0.0
     f1 = (2.0 * precision * recall / (precision + recall)) if (precision + recall) > 0 else 0.0
     mean_tiou = (sum(m["tiou"] for m in matches) / tp) if tp > 0 else 0.0
+    mean_start_err = (
+        round(sum(m["start_error_sec"] for m in matches) / tp, 6) if tp > 0 else None
+    )
+    mean_end_err = (
+        round(sum(m["end_error_sec"] for m in matches) / tp, 6) if tp > 0 else None
+    )
     mean_boundary_err = (
         round(sum(m["boundary_error_sec"] for m in matches) / tp, 6) if tp > 0 else None
     )
@@ -298,9 +343,13 @@ def evaluate_rally_segmentation(
         "recall": round(recall, 6),
         "f1": round(f1, 6),
         "mean_matched_tiou": round(mean_tiou, 6),
+        "mean_start_error_sec": mean_start_err,
+        "mean_end_error_sec": mean_end_err,
         "mean_boundary_error_sec": mean_boundary_err,
         "is_empty": len(gts) == 0 and len(preds) == 0,
         "matches": matches,
+        "false_positives": false_positives,
+        "false_negatives": false_negatives,
     }
 
 
@@ -543,11 +592,19 @@ def evaluate_dataset(
     pred_by_id = {str(s["session_id"]): s for s in pred_sessions_raw}
     all_session_ids = sorted(set(gt_by_id.keys()) | set(pred_by_id.keys()))
 
+    evaluated_tasks_raw = predictions_payload.get("evaluated_tasks")
+    if evaluated_tasks_raw is None:
+        evaluated_tasks = {"rally_segmentation", "highlight_detection"}
+    else:
+        evaluated_tasks = {str(t) for t in evaluated_tasks_raw}
+
     per_session: list[dict[str, Any]] = []
     total_tp = total_fp = total_fn = 0
     total_gt_rallies = total_pred_rallies = 0
     rally_f1_list: list[float] = []
     matched_rally_tious: list[float] = []
+    matched_start_errors: list[float] = []
+    matched_end_errors: list[float] = []
     matched_boundary_errors: list[float] = []
 
     total_hl_hits = 0
@@ -583,6 +640,8 @@ def evaluate_dataset(
         rally_f1_list.append(rally_res["f1"])
         for match in rally_res["matches"]:
             matched_rally_tious.append(match["tiou"])
+            matched_start_errors.append(match["start_error_sec"])
+            matched_end_errors.append(match["end_error_sec"])
             matched_boundary_errors.append(match["boundary_error_sec"])
 
         total_hl_hits += hl_res["hit_count"]
@@ -613,6 +672,16 @@ def evaluate_dataset(
     macro_f1 = (sum(rally_f1_list) / session_count) if session_count > 0 else 0.0
     mean_rally_tiou = (
         sum(matched_rally_tious) / len(matched_rally_tious) if matched_rally_tious else 0.0
+    )
+    mean_start_err = (
+        round(sum(matched_start_errors) / len(matched_start_errors), 6)
+        if matched_start_errors
+        else None
+    )
+    mean_end_err = (
+        round(sum(matched_end_errors) / len(matched_end_errors), 6)
+        if matched_end_errors
+        else None
     )
     mean_boundary_err = (
         round(sum(matched_boundary_errors) / len(matched_boundary_errors), 6)
@@ -653,14 +722,18 @@ def evaluate_dataset(
         ),
         _evaluate_gate(
             metric_key="rally_segmentation_f1",
-            value=micro_f1,
+            value=micro_f1 if "rally_segmentation" in evaluated_tasks else None,
             is_synthetic=is_synthetic,
             license_cleared=license_cleared,
             session_count=session_count,
         ),
         _evaluate_gate(
             metric_key="highlight_precision_at_5",
-            value=mean_hl_p_at_k if highlight_k == 5 else None,
+            value=(
+                mean_hl_p_at_k
+                if (highlight_k == 5 and "highlight_detection" in evaluated_tasks)
+                else None
+            ),
             is_synthetic=is_synthetic,
             license_cleared=license_cleared,
             session_count=session_count,
@@ -714,6 +787,8 @@ def evaluate_dataset(
                 "f1_micro": round(micro_f1, 6),
                 "f1_macro": round(macro_f1, 6),
                 "mean_matched_tiou": round(mean_rally_tiou, 6),
+                "mean_start_error_sec": mean_start_err,
+                "mean_end_error_sec": mean_end_err,
                 "mean_boundary_error_sec": mean_boundary_err,
             },
             "highlight_detection": {
@@ -729,6 +804,7 @@ def evaluate_dataset(
             },
         },
         "directive_scorecard": scorecard,
+        "overall_gate_passed": all(item["production_gate_passed"] for item in scorecard),
         "overall_release_badge": (
             PASS_BADGE if all(item["production_gate_passed"] for item in scorecard) else BETA_BADGE
         ),

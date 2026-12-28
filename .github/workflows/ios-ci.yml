@@ -1,0 +1,134 @@
+# Kwils iOS CI (no deploy, no secrets, unsigned simulator build & unit tests).
+# Builds Kwils + KwilsTests + KwilsUITests for iOS Simulator and runs KwilsTests.
+# Does not touch deployment workflows, production credentials, or real hardware/Edge.
+name: iOS CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    name: Build & Unit Test (iOS Simulator)
+    runs-on: macos-26
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Select Xcode and iOS Simulator
+        id: sim
+        run: |
+          set -euo pipefail
+          ls -d /Applications/Xcode*.app || true
+          XCODE_26="$(python3 - <<'PY'
+          import glob, plistlib, re, sys
+          matches = []
+          for path in sorted(glob.glob("/Applications/Xcode*.app")):
+              try:
+                  with open(f"{path}/Contents/Info.plist", "rb") as f:
+                      version = str(plistlib.load(f).get("CFBundleShortVersionString", ""))
+              except OSError:
+                  continue
+              m = re.match(r"^(\d+)(?:\.(\d+))?", version)
+              if not m:
+                  continue
+              major = int(m.group(1))
+              minor = int(m.group(2) or 0)
+              if major >= 26:
+                  matches.append((major, minor, path))
+          if matches:
+              matches.sort()
+              print(matches[-1][2])
+          PY
+          )"
+          if [ -n "${XCODE_26}" ]; then
+            echo "Selecting Xcode: ${XCODE_26}"
+            sudo xcode-select -s "${XCODE_26}/Contents/Developer"
+          fi
+          xcodebuild -version
+          XCODE_MAJOR="$(xcodebuild -version | head -n 1 | awk '{print $2}' | cut -d. -f1)"
+          if [ "${XCODE_MAJOR}" -lt 26 ]; then
+            echo "::error::Xcode 26+ SDK is required (found Xcode $(xcodebuild -version | head -n 1 | awk '{print $2}'))."
+            exit 1
+          fi
+          XCODE_VERSION="$(xcodebuild -version | head -n 1 | tr ' ' '-')"
+          echo "xcode_version=${XCODE_VERSION}" >> "$GITHUB_OUTPUT"
+
+          xcrun simctl list devices available iPhone
+          SIM_INFO="$(python3 - <<'PY'
+          import json, subprocess, sys
+          data = json.loads(subprocess.check_output(["xcrun", "simctl", "list", "devices", "available", "-j"]))
+          candidates = []
+          for runtime, devices in sorted(data.get("devices", {}).items(), reverse=True):
+              if "iOS" not in runtime:
+                  continue
+              for d in devices:
+                  if d.get("isAvailable") and d.get("name", "").startswith("iPhone"):
+                      candidates.append((runtime, d["name"], d["udid"]))
+          if not candidates:
+              sys.exit("No available iPhone simulator found")
+          runtime, name, udid = candidates[0]
+          print(f"{udid}\t{name}\t{runtime}")
+          PY
+          )"
+          SIM_UDID="$(printf '%s' "$SIM_INFO" | cut -f1)"
+          SIM_NAME="$(printf '%s' "$SIM_INFO" | cut -f2)"
+          SIM_RUNTIME="$(printf '%s' "$SIM_INFO" | cut -f3)"
+          echo "udid=${SIM_UDID}" >> "$GITHUB_OUTPUT"
+          echo "name=${SIM_NAME}" >> "$GITHUB_OUTPUT"
+          echo "Selected simulator: ${SIM_NAME} (${SIM_UDID}) [${SIM_RUNTIME}]"
+
+      - name: Cache DerivedData
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/DerivedData
+          key: ios-derived-${{ runner.os }}-${{ steps.sim.outputs.xcode_version }}-${{ hashFiles('main/ios/KwilsApp/Kwils.xcodeproj/project.pbxproj') }}
+          restore-keys: |
+            ios-derived-${{ runner.os }}-${{ steps.sim.outputs.xcode_version }}-
+
+      - name: Build for testing (Kwils, KwilsTests, KwilsUITests)
+        run: |
+          set -euo pipefail
+          xcodebuild build-for-testing \
+            -project main/ios/KwilsApp/Kwils.xcodeproj \
+            -scheme Kwils \
+            -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" \
+            -derivedDataPath "${{ runner.temp }}/DerivedData" \
+            CODE_SIGNING_ALLOWED=NO \
+            | tee "${{ runner.temp }}/build-for-testing.log"
+
+      - name: Run unit tests (KwilsTests)
+        run: |
+          set -euo pipefail
+          xcodebuild test-without-building \
+            -project main/ios/KwilsApp/Kwils.xcodeproj \
+            -scheme Kwils \
+            -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" \
+            -derivedDataPath "${{ runner.temp }}/DerivedData" \
+            -only-testing:KwilsTests \
+            -resultBundlePath "${{ runner.temp }}/KwilsTests.xcresult" \
+            CODE_SIGNING_ALLOWED=NO \
+            | tee "${{ runner.temp }}/unit-tests.log"
+
+      - name: Upload logs and test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-ci-results
+          path: |
+            ${{ runner.temp }}/build-for-testing.log
+            ${{ runner.temp }}/unit-tests.log
+            ${{ runner.temp }}/KwilsTests.xcresult
+          if-no-files-found: ignore
+          retention-days: 7
