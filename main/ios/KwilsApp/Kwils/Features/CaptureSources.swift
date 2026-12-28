@@ -127,7 +127,7 @@ extension CameraRecorder: CaptureSourceDriver {
             controlBaseURL: nil,
             protocolVersion: nil,
             pairingRequired: false,
-            detail: "使用本机真实摄像头与麦克风",
+            detail: audioStatus.isSilent ? "使用本机真实摄像头（无声）" : "使用本机真实摄像头与麦克风",
             lastSeen: Date()
         )
     }

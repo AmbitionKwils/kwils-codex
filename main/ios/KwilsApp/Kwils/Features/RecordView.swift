@@ -17,16 +17,21 @@ struct RecordAIToolState {
 @MainActor
 final class CapturePermissionService {
     func missingPermissionMessage() -> String? {
-        let video = AVCaptureDevice.authorizationStatus(for: .video)
-        let audio = AVCaptureDevice.authorizationStatus(for: .audio)
+        Self.missingCameraPermissionMessage(videoStatus: AVCaptureDevice.authorizationStatus(for: .video))
+    }
 
-        if video != .authorized {
-            return "相机权限未授权，请在系统设置中允许 Kwils 使用相机。"
-        }
-        if audio != .authorized {
-            return "麦克风权限未授权，请在系统设置中允许 Kwils 使用麦克风。"
-        }
-        return nil
+    func microphoneSilentNotice() -> String? {
+        Self.microphoneSilentNotice(audioStatus: AVCaptureDevice.authorizationStatus(for: .audio))
+    }
+
+    nonisolated static func missingCameraPermissionMessage(videoStatus: AVAuthorizationStatus) -> String? {
+        guard videoStatus != .authorized else { return nil }
+        return "相机权限未授权，请在系统设置中允许 Kwils 使用相机。"
+    }
+
+    nonisolated static func microphoneSilentNotice(audioStatus: AVAuthorizationStatus) -> String? {
+        guard audioStatus != .authorized else { return nil }
+        return CaptureAudioDegradationReason.permissionDenied.displayText
     }
 
     func openSystemSettings() {
@@ -50,7 +55,8 @@ final class LocalMediaRepository {
         durationSeconds: Int,
         courtName: String,
         motionReport: MotionReport?,
-        liveMarkers: [LiveMarker]
+        liveMarkers: [LiveMarker],
+        audioStatus: CaptureAudioStatus = .withAudio
     ) async throws -> Recording {
         guard
             FileManager.default.fileExists(atPath: fileURL.path),
@@ -60,29 +66,24 @@ final class LocalMediaRepository {
             throw RecordPersistenceError.fileMissing
         }
 
-        let notes: String
-        if liveMarkers.isEmpty {
-            notes = ""
-        } else {
-            notes = liveMarkers
-                .map { marker in
-                    "\(marker.kind) \(String(format: "%d:%02d", marker.second / 60, marker.second % 60))"
-                }
-                .joined(separator: "、")
+        let markerDescriptions = liveMarkers.map { marker in
+            "\(marker.kind) \(String(format: "%d:%02d", marker.second / 60, marker.second % 60))"
         }
-
-        let tags = liveMarkers.isEmpty
-            ? ["本地", "本机录像"]
-            : ["本地", "本机录像", "\(liveMarkers.count) 个标记"]
+        let nextRecordingNumber = store.recordings.filter { $0.source != .demo }.count + 1
+        let metadata = CaptureRecordingMetadataBuilder.build(
+            recordingNumber: nextRecordingNumber,
+            audioStatus: audioStatus,
+            markerDescriptions: markerDescriptions
+        )
 
         let recordingID = store.addRecording(
             url: fileURL,
             source: .camera,
             duration: TimeInterval(durationSeconds),
             courtName: courtName,
-            title: nil,
-            tags: tags,
-            reviewNotes: notes.isEmpty ? "" : "录制标记：\(notes)",
+            title: metadata.title,
+            tags: metadata.tags,
+            reviewNotes: metadata.reviewNotes,
             captureMode: .record,
             motionReport: motionReport,
             liveMarkers: liveMarkers.isEmpty ? nil : liveMarkers.map {
@@ -154,6 +155,9 @@ final class CaptureEngine: ObservableObject {
     init(recorder: CameraRecorder) {
         self.recorder = recorder
         interruptionHandler = CaptureInterruptionHandler(session: recorder.session)
+        interruptionHandler.currentAudioMode = { [weak recorder] in
+            recorder?.audioStatus.mode ?? .withAudio
+        }
         interruptionHandler.onEvent = { [weak self] event in
             self?.handleInterruptionEvent(event)
         }
@@ -347,19 +351,31 @@ final class CaptureCoordinator {
 
     func startRecording(context: CaptureContext? = nil) async throws -> CaptureStartResult {
         let recorder = captureEngine.recorder
+        let microphoneAuthorized: Bool = recorder.isSimulatedUITest
+            ? (recorder.audioStatus.reason != .permissionDenied)
+            : (AVCaptureDevice.authorizationStatus(for: .audio) == .authorized)
         let result = preflightService.evaluate(CapturePreflightSnapshot(
             cameraAuthorized: recorder.isSimulatedUITest || AVCaptureDevice.authorizationStatus(for: .video) == .authorized,
-            microphoneAuthorized: recorder.isSimulatedUITest || AVCaptureDevice.authorizationStatus(for: .audio) == .authorized,
+            microphoneAuthorized: microphoneAuthorized,
             sourceReady: recorder.activeSlotID != nil,
             availableStorageBytes: RecordingEngine.availableFreeSpaceBytes(),
             sessionHealthy: await recorder.isSessionHealthy(),
             hasActiveSession: await sessionManager.hasActiveSession(),
             thermalState: Self.thermalState,
             remoteRequired: false,
-            remoteReady: true
+            remoteReady: true,
+            audioInputAvailable: !recorder.audioStatus.isSilent
         ))
         guard result.canStart else {
             throw result.blockingIssues.first ?? CaptureError.configurationFailed
+        }
+        let effectiveAudioStatus: CaptureAudioStatus
+        if recorder.audioStatus.isSilent {
+            effectiveAudioStatus = recorder.audioStatus
+        } else if let silentReason = result.silentRecordingReason {
+            effectiveAudioStatus = .silent(silentReason)
+        } else {
+            effectiveAudioStatus = .withAudio
         }
         let primaryCameraID = recorder.activeSlotID ?? "ios-local-camera"
         let session = try await sessionManager.createSession(
@@ -372,7 +388,10 @@ final class CaptureCoordinator {
             matchId: context?.matchId?.uuidString,
             bookingId: context?.bookingId?.uuidString,
             captureReservationId: context?.captureReservationId?.uuidString,
-            captureSource: context?.source.rawValue
+            captureSource: context?.source.rawValue,
+            audioMode: effectiveAudioStatus.mode,
+            audioDegradationReason: effectiveAudioStatus.reason,
+            videoProfile: recorder.activeVideoProfile
         )
         let segmentURL = try await sessionManager.reserveNextSegment(cameraId: primaryCameraID)
         let exportURL = try await sessionManager.exportURL()
@@ -446,17 +465,28 @@ final class CaptureCoordinator {
         durationSeconds: Int,
         courtName: String,
         motionReport: MotionReport?,
-        liveMarkers: [LiveMarker]
+        liveMarkers: [LiveMarker],
+        audioStatus: CaptureAudioStatus = .withAudio
     ) async throws -> CaptureSaveResult {
         guard let repository else {
             throw RecordPersistenceError.recordMissing
+        }
+        let activeSession = await sessionManager.currentSession()
+        let recordedAudioStatus: CaptureAudioStatus
+        if let activeSession {
+            recordedAudioStatus = activeSession.isSilentRecording
+                ? .silent(activeSession.audioDegradationReason ?? audioStatus.reason ?? .deviceUnavailable)
+                : .withAudio
+        } else {
+            recordedAudioStatus = audioStatus
         }
         let recording = try await repository.saveRecording(
             fileURL: url,
             durationSeconds: durationSeconds,
             courtName: courtName,
             motionReport: motionReport,
-            liveMarkers: liveMarkers
+            liveMarkers: liveMarkers,
+            audioStatus: recordedAudioStatus
         )
         analysisPersistenceMessage = nil
         if let analysis = await captureEngine.perceptionCoordinator.finishAnalysis(
@@ -502,6 +532,9 @@ final class RecordViewModel: ObservableObject {
     @Published private(set) var minimumZoomFactor: CGFloat = 1
     @Published private(set) var maximumZoomFactor: CGFloat = 1
     @Published private(set) var formatSummary = "准备中"
+    @Published private(set) var audioStatus: CaptureAudioStatus = .withAudio
+    @Published private(set) var activeVideoProfile: CaptureVideoProfileMetadata?
+    @Published private(set) var videoFormatFallbackReason: CaptureVideoFallbackReason?
     @Published private(set) var networkSummary = "网络检测中"
     @Published private(set) var batterySummary = "电量 --"
     @Published private(set) var deviceCountSummary = "0 镜头"
@@ -523,6 +556,14 @@ final class RecordViewModel: ObservableObject {
     var previewSession: AVCaptureSession { coordinator.captureEngine.session }
     var activeStateMessage: String? { coordinator.captureEngine.interruptionMessage }
     var canReplay: Bool { latestRecording != nil }
+    var isSilentCapture: Bool { audioStatus.isSilent }
+    var audioStatusPillLabel: String? { audioStatus.pillLabel }
+    var audioSettingsSummary: String { audioStatus.settingsLabel }
+    var videoFallbackPillLabel: String? { videoFormatFallbackReason?.pillLabel }
+    var videoFallbackSettingsSummary: String? { videoFormatFallbackReason?.displayText }
+    var canOpenSettingsFromSheet: Bool {
+        showOpenSettingsAction || audioStatus.reason == .permissionDenied
+    }
     var canAdjustZoom: Bool {
         guard maximumZoomFactor > minimumZoomFactor else { return false }
         return state == .ready || state == .recording || state == .paused || state == .saved
@@ -537,6 +578,7 @@ final class RecordViewModel: ObservableObject {
     /// Set synchronously when the recorder hands over a merged file, so the
     /// interruption path can tell "save already in progress" from "nothing to save".
     private var recordingDeliveredSinceStart = false
+    private var lastAnnouncedDegradationNotice: String?
     private var networkMonitor: NWPathMonitor?
     private let networkQueue = DispatchQueue(label: "com.kwils.record.network")
     private var batteryToken: NSObjectProtocol?
@@ -555,7 +597,9 @@ final class RecordViewModel: ObservableObject {
         captureAccessToken: CaptureAccessToken? = nil,
         validateCaptureAccess: CaptureAccessValidator? = nil,
         onSessionStarted: @escaping (UUID, CaptureContext) -> Void = { _, _ in },
-        onSessionSaved: @escaping (CaptureSessionReference) -> Void = { _ in }
+        onSessionSaved: @escaping (CaptureSessionReference) -> Void = { _ in },
+        recorder: CameraRecorder? = nil,
+        sessionManager: RecordingSessionManager? = nil
     ) {
         self.captureContext = captureContext
         self.captureAccessToken = captureAccessToken
@@ -580,18 +624,18 @@ final class RecordViewModel: ObservableObject {
 #else
         let mode: CameraRecorder.OperatingMode = .live
 #endif
-        let recorder = CameraRecorder(mode: mode)
-        let captureEngine = CaptureEngine(recorder: recorder)
+        let resolvedRecorder = recorder ?? CameraRecorder(mode: mode)
+        let captureEngine = CaptureEngine(recorder: resolvedRecorder)
         coordinator = CaptureCoordinator(
             permissionService: CapturePermissionService(),
             captureEngine: captureEngine,
-            recordingEngine: RecordingEngine(recorder: recorder),
-            sessionManager: RecordingSessionManager()
+            recordingEngine: RecordingEngine(recorder: resolvedRecorder),
+            sessionManager: sessionManager ?? RecordingSessionManager()
         )
         let poseAvailable = self.featureFlags.isEnabled(.poseOverlay)
         aiTools.serviceState = poseAvailable ? .ready : .unavailable("AI 功能尚未通过发布开关")
         aiTools.shuttleTrackingAvailable = self.featureFlags.isEnabled(.shuttleTracking)
-            && recorder.usesShuttleModel
+            && resolvedRecorder.usesShuttleModel
         aiTools.shuttleStatus = aiTools.shuttleTrackingAvailable
             ? "羽毛球追踪可用"
             : "羽毛球追踪暂不可用"
@@ -663,6 +707,7 @@ final class RecordViewModel: ObservableObject {
             guard let self else { return }
             await self.coordinator.abandonActiveSession()
             self.showOpenSettingsAction = false
+            self.lastAnnouncedDegradationNotice = nil
             self.bannerMessage = nil
             self.transition(to: .preparing)
             self.coordinator.retryPreparation()
@@ -691,8 +736,8 @@ final class RecordViewModel: ObservableObject {
                     if let context = self.captureContext {
                         self.onSessionStarted(result.session.id, context)
                     }
-                    if result.preflight.warnings.contains(.thermalPressure) {
-                        self.presentBanner("设备温度偏高，本地录像可继续；请留意系统温度。")
+                    if let startBanner = result.preflight.startBannerMessage(audioStatus: self.audioStatus) {
+                        self.presentBanner(startBanner)
                     }
                 } catch {
                     await self.coordinator.abandonActiveSession()
@@ -921,12 +966,21 @@ final class RecordViewModel: ObservableObject {
     }
 
     func formatAndFPSLabel() -> String {
+        Self.formatAndFPSLabel(profile: activeVideoProfile, formatSummary: formatSummary)
+    }
+
+    static func formatAndFPSLabel(
+        profile: CaptureVideoProfileMetadata?,
+        formatSummary: String
+    ) -> String {
+        if let profile {
+            return profile.compactPillLabel
+        }
         let parts = formatSummary.components(separatedBy: "·").map {
             $0.trimmingCharacters(in: .whitespaces)
         }
-        guard let resolution = parts.first else { return formatSummary }
-        guard resolution.contains("x") else { return formatSummary }
-        let fps = parts.dropFirst().first ?? "30 FPS"
+        guard let resolution = parts.first, resolution.contains("x") else { return formatSummary }
+        let fps = parts.dropFirst().first ?? "60 FPS"
         let height = resolution.split(separator: "x").last.map(String.init) ?? "1080"
         return "\(height)P / \(fps.replacingOccurrences(of: " ", with: ""))"
     }
@@ -1002,6 +1056,28 @@ final class RecordViewModel: ObservableObject {
             }
             .store(in: &cancellables)
 
+        recorder.$audioStatus
+            .receive(on: RunLoop.main)
+            .sink { [weak self] status in
+                guard let self else { return }
+                self.audioStatus = status
+                self.announceDegradationNoticeIfNeeded()
+            }
+            .store(in: &cancellables)
+
+        recorder.$activeVideoProfile
+            .receive(on: RunLoop.main)
+            .assign(to: &$activeVideoProfile)
+
+        recorder.$videoFormatFallbackReason
+            .receive(on: RunLoop.main)
+            .sink { [weak self] reason in
+                guard let self else { return }
+                self.videoFormatFallbackReason = reason
+                self.announceDegradationNoticeIfNeeded()
+            }
+            .store(in: &cancellables)
+
         recorder.$captureOrientationLabel
             .receive(on: RunLoop.main)
             .assign(to: &$orientationSummary)
@@ -1065,6 +1141,7 @@ final class RecordViewModel: ObservableObject {
                 return
             }
             transition(to: .ready)
+            announceDegradationNoticeIfNeeded()
         case .recording:
             if state != .interrupted { transition(to: .recording) }
         case .paused:
@@ -1093,7 +1170,8 @@ final class RecordViewModel: ObservableObject {
                 durationSeconds: duration,
                 courtName: captureContext?.courtId == nil ? "Kwils Record" : "Arena Court",
                 motionReport: motionReport,
-                liveMarkers: liveMarkers
+                liveMarkers: liveMarkers,
+                audioStatus: audioStatus
             )
             awaitingSave = false
             latestRecording = result.recording
@@ -1106,11 +1184,11 @@ final class RecordViewModel: ObservableObject {
             }
             transition(to: wasInterrupted ? .interrupted : .saved)
             refreshFreeSpaceSummary()
-            if let analysisMessage = coordinator.analysisPersistenceMessage {
-                presentBanner("录像已保存，可立即回放。\(analysisMessage)")
-            } else {
-                presentBanner(wasInterrupted ? "中断前的录像已安全保存，可立即回放。" : "录像已保存，可立即回放。")
-            }
+            presentBanner(CaptureStatusBannerBuilder.savedMessage(
+                wasInterrupted: wasInterrupted,
+                isSilent: result.session.isSilentRecording,
+                analysisPersistenceMessage: coordinator.analysisPersistenceMessage
+            ))
         } catch {
             awaitingSave = false
             fail(error.localizedDescription)
@@ -1222,6 +1300,23 @@ final class RecordViewModel: ObservableObject {
             state = machine.state
         } catch {
             state = .failed(.unknown("录像状态异常，请重新准备相机。"))
+        }
+    }
+
+    private func announceDegradationNoticeIfNeeded() {
+        guard state == .ready else { return }
+        let notice = CaptureStatusBannerBuilder.readyNotice(
+            audioStatus: audioStatus,
+            videoFallbackReason: videoFormatFallbackReason
+        )
+        guard let notice else {
+            lastAnnouncedDegradationNotice = nil
+            return
+        }
+        guard notice != lastAnnouncedDegradationNotice else { return }
+        lastAnnouncedDegradationNotice = notice
+        if bannerMessage == nil {
+            presentBanner(notice)
         }
     }
 
@@ -1410,11 +1505,13 @@ struct RecordView: View {
         RecordSettingsSheet(
             stateLabel: viewModel.statusLabelText(),
             formatLabel: viewModel.formatAndFPSLabel(),
+            videoFallbackLabel: viewModel.videoFallbackSettingsSummary,
+            audioLabel: viewModel.audioSettingsSummary,
             orientationLabel: viewModel.orientationSummary,
             networkLabel: viewModel.networkSummary,
             batteryLabel: viewModel.batterySummary,
             storageLabel: viewModel.freeSpaceSummary,
-            openSettings: viewModel.showOpenSettingsAction ? { viewModel.openSystemSettings() } : nil,
+            openSettings: viewModel.canOpenSettingsFromSheet ? { viewModel.openSystemSettings() } : nil,
             retry: { viewModel.retryPreparation() }
         )
     }
@@ -1477,7 +1574,10 @@ private struct RecordMainLayout: View {
                 statusLabel: viewModel.statusLabelText(),
                 statusTint: viewModel.statusTint(),
                 elapsedSeconds: viewModel.elapsedSeconds,
+                silentAudioLabel: viewModel.audioStatusPillLabel,
+                silentAudioAccessibilityLabel: viewModel.audioStatus.bannerHint,
                 formatLabel: viewModel.formatAndFPSLabel(),
+                videoFallbackLabel: viewModel.videoFallbackPillLabel,
                 orientationLabel: viewModel.orientationSummary,
                 networkLabel: viewModel.networkSummary,
                 batteryLabel: viewModel.batterySummary,
@@ -1507,7 +1607,10 @@ private struct RecordTopBar: View {
     let statusLabel: String
     let statusTint: Color
     let elapsedSeconds: Int
+    let silentAudioLabel: String?
+    let silentAudioAccessibilityLabel: String?
     let formatLabel: String
+    let videoFallbackLabel: String?
     let orientationLabel: String
     let networkLabel: String
     let batteryLabel: String
@@ -1545,11 +1648,24 @@ private struct RecordTopBar: View {
                     Text(String(format: "%02d:%02d", elapsedSeconds / 60, elapsedSeconds % 60))
                         .font(.system(size: 20, weight: .heavy, design: .rounded))
                         .foregroundStyle(.white)
+                    if let silentAudioLabel {
+                        RecordSilentAudioBadge(
+                            text: silentAudioLabel,
+                            accessibilityDescription: silentAudioAccessibilityLabel ?? "当前为无声录像"
+                        )
+                    }
                 }
 
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
                         RecordInfoPill(text: formatLabel)
+                        if let videoFallbackLabel {
+                            RecordWarningPill(
+                                icon: "exclamationmark.triangle.fill",
+                                text: videoFallbackLabel
+                            )
+                            .accessibilityIdentifier("kwils.capture.video.fallback")
+                        }
                         RecordInfoPill(text: orientationLabel)
                         RecordInfoPill(text: networkLabel)
                         RecordInfoPill(text: batteryLabel)
@@ -2199,9 +2315,42 @@ private struct RecordBanner: View {
     }
 }
 
+private struct RecordSilentAudioBadge: View {
+    let text: String
+    let accessibilityDescription: String
+
+    var body: some View {
+        Label(text, systemImage: "mic.slash.fill")
+            .font(.caption2.weight(.black))
+            .foregroundStyle(Brand.onAccent)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(Brand.statusWarning, in: Capsule())
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(accessibilityDescription)
+            .accessibilityIdentifier("kwils.capture.audio.silent")
+    }
+}
+
+private struct RecordWarningPill: View {
+    let icon: String
+    let text: String
+
+    var body: some View {
+        Label(text, systemImage: icon)
+            .font(.caption2.weight(.bold))
+            .foregroundStyle(Brand.onAccent)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(Brand.statusWarning, in: Capsule())
+    }
+}
+
 private struct RecordSettingsSheet: View {
     let stateLabel: String
     let formatLabel: String
+    let videoFallbackLabel: String?
+    let audioLabel: String
     let orientationLabel: String
     let networkLabel: String
     let batteryLabel: String
@@ -2215,6 +2364,10 @@ private struct RecordSettingsSheet: View {
                 Section("当前状态") {
                     settingsRow("录像状态", stateLabel)
                     settingsRow("分辨率", formatLabel)
+                    if let videoFallbackLabel {
+                        settingsRow("帧率回退", videoFallbackLabel)
+                    }
+                    settingsRow("音频模式", audioLabel)
                     settingsRow("画面方向", orientationLabel)
                     settingsRow("网络", networkLabel)
                     settingsRow("电量", batteryLabel)
@@ -2239,6 +2392,7 @@ private struct RecordSettingsSheet: View {
             Spacer()
             Text(value)
                 .foregroundStyle(.secondary)
+                .multilineTextAlignment(.trailing)
         }
     }
 }

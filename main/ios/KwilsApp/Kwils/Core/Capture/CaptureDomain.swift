@@ -17,7 +17,7 @@ extension CaptureError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .permissionDenied:
-            "相机或麦克风权限未授权，请在系统设置中允许 Kwils 访问。"
+            "相机权限未授权，请在系统设置中允许 Kwils 访问相机。"
         case .cameraUnavailable:
             "相机当前不可用，请关闭其他相机应用后重试。"
         case .microphoneUnavailable:
@@ -284,5 +284,496 @@ struct CaptureOrientationController: Equatable, Sendable {
     ) -> Double {
         let raw = isFrontCamera ? (captureAngle - previewAngle) : (previewAngle - captureAngle)
         return normalizedRightAngle(raw)
+    }
+}
+
+/// Whether a capture session records audio alongside video or intentionally
+/// runs in video-only silent mode when microphone access/hardware is absent.
+enum CaptureAudioMode: String, Codable, Equatable, Sendable {
+    case withAudio = "with_audio"
+    case silent = "silent"
+
+    var isSilent: Bool { self == .silent }
+
+    var shortLabel: String {
+        switch self {
+        case .withAudio: "有声"
+        case .silent: "无声"
+        }
+    }
+}
+
+/// Explicit reason why a recording degraded to silent video-only capture.
+enum CaptureAudioDegradationReason: String, Codable, Equatable, Sendable {
+    case permissionDenied = "microphone_permission_denied"
+    case deviceUnavailable = "microphone_unavailable"
+    case inputConfigurationFailed = "audio_input_configuration_failed"
+
+    var displayText: String {
+        switch self {
+        case .permissionDenied:
+            "麦克风未授权，当前为无声录像"
+        case .deviceUnavailable:
+            "未检测到可用麦克风，当前为无声录像"
+        case .inputConfigurationFailed:
+            "麦克风通道暂不可用，当前为无声录像"
+        }
+    }
+
+    var recordingNoteText: String {
+        switch self {
+        case .permissionDenied:
+            "无声录像（未开启麦克风权限）"
+        case .deviceUnavailable:
+            "无声录像（麦克风设备不可用）"
+        case .inputConfigurationFailed:
+            "无声录像（麦克风通道不可用）"
+        }
+    }
+}
+
+/// Explicit audio capture status surfaced on the Record page, settings sheet,
+/// clip metadata, and session manifest so silent capture is never silent-by-stealth.
+struct CaptureAudioStatus: Codable, Equatable, Sendable {
+    let mode: CaptureAudioMode
+    let reason: CaptureAudioDegradationReason?
+
+    static let withAudio = CaptureAudioStatus(mode: .withAudio, reason: nil)
+
+    static func silent(_ reason: CaptureAudioDegradationReason) -> CaptureAudioStatus {
+        CaptureAudioStatus(mode: .silent, reason: reason)
+    }
+
+    var isSilent: Bool { mode.isSilent }
+
+    var pillLabel: String? {
+        isSilent ? "无声" : nil
+    }
+
+    var settingsLabel: String {
+        switch mode {
+        case .withAudio:
+            return "有声（麦克风已启用）"
+        case .silent:
+            switch reason {
+            case .permissionDenied:
+                return "无声（麦克风未授权）"
+            case .deviceUnavailable:
+                return "无声（麦克风不可用）"
+            case .inputConfigurationFailed:
+                return "无声（音频通道不可用）"
+            case .none:
+                return "无声"
+            }
+        }
+    }
+
+    var bannerHint: String? {
+        guard isSilent else { return nil }
+        return reason?.displayText ?? "当前为无声录像"
+    }
+
+    /// Resolves audio status from authorization and hardware attach state.
+    static func resolve(
+        microphoneAuthorized: Bool,
+        hasAudioDevice: Bool,
+        audioInputAttached: Bool
+    ) -> CaptureAudioStatus {
+        guard microphoneAuthorized else {
+            return .silent(.permissionDenied)
+        }
+        guard hasAudioDevice else {
+            return .silent(.deviceUnavailable)
+        }
+        guard audioInputAttached else {
+            return .silent(.inputConfigurationFailed)
+        }
+        return .withAudio
+    }
+
+    /// Returns true when a foreground permission flip should re-configure the
+    /// capture session to attach or detach the microphone input.
+    static func shouldReconfigureForAuthorizationChange(
+        currentStatus: CaptureAudioStatus,
+        microphoneAuthorized: Bool
+    ) -> Bool {
+        if microphoneAuthorized {
+            return currentStatus.mode == .silent && currentStatus.reason == .permissionDenied
+        }
+        return currentStatus.mode == .withAudio
+    }
+}
+
+/// Clip-level metadata generated when saving a finished recording into the library.
+struct CaptureRecordingMetadata: Equatable, Sendable {
+    let title: String?
+    let tags: [String]
+    let reviewNotes: String
+}
+
+/// Pure metadata formatter so silent recordings are explicitly labeled on saved
+/// clips while keeping with-audio clip metadata completely unchanged.
+enum CaptureRecordingMetadataBuilder {
+    static func build(
+        recordingNumber: Int,
+        audioStatus: CaptureAudioStatus,
+        markerDescriptions: [String]
+    ) -> CaptureRecordingMetadata {
+        let markerNotes = markerDescriptions.isEmpty
+            ? nil
+            : "录制标记：\(markerDescriptions.joined(separator: "、"))"
+
+        guard audioStatus.isSilent else {
+            let tags = markerDescriptions.isEmpty
+                ? ["本地", "本机录像"]
+                : ["本地", "本机录像", "\(markerDescriptions.count) 个标记"]
+            return CaptureRecordingMetadata(
+                title: nil,
+                tags: tags,
+                reviewNotes: markerNotes ?? ""
+            )
+        }
+
+        let safeNumber = max(1, recordingNumber)
+        var tags = ["本地", "本机录像", "无声"]
+        if !markerDescriptions.isEmpty {
+            tags.append("\(markerDescriptions.count) 个标记")
+        }
+        let silentNote = audioStatus.reason?.recordingNoteText ?? "无声录像"
+        let reviewNotes: String
+        if let markerNotes {
+            reviewNotes = "\(silentNote)；\(markerNotes)"
+        } else {
+            reviewNotes = silentNote
+        }
+        return CaptureRecordingMetadata(
+            title: "Kwils 本地录像 \(safeNumber) · 无声",
+            tags: tags,
+            reviewNotes: reviewNotes
+        )
+    }
+}
+
+/// Frame rate interval extracted from `AVFrameRateRange` for pure format selection.
+struct CaptureFrameRateRange: Equatable, Sendable {
+    /// Allows standard NTSC fractional rates (e.g. 59.94 / 29.97) to match 60 / 30 FPS targets
+    /// without matching distinct rates like 50 or 24 FPS.
+    static let frameRateTolerance: Double = 0.25
+
+    let minFrameRate: Double
+    let maxFrameRate: Double
+
+    func supports(fps: Int) -> Bool {
+        guard fps > 0, minFrameRate.isFinite, maxFrameRate.isFinite, minFrameRate <= maxFrameRate else {
+            return false
+        }
+        let target = Double(fps)
+        return (minFrameRate - Self.frameRateTolerance) <= target
+            && target <= (maxFrameRate + Self.frameRateTolerance)
+    }
+}
+
+/// Pure descriptor of an `AVCaptureDevice.Format` candidate.
+struct CaptureVideoFormatCandidate: Equatable, Sendable {
+    let index: Int
+    let width: Int32
+    let height: Int32
+    let frameRateRanges: [CaptureFrameRateRange]
+    let isStandardSDR8Bit: Bool
+    let isBinned: Bool
+    let supportsAutoStabilization: Bool
+    let fieldOfView: Float
+    let maxZoomFactor: Double
+
+    func supports(fps: Int) -> Bool {
+        frameRateRanges.contains { $0.supports(fps: fps) }
+    }
+
+    func tightestMaxFrameRateSupporting(fps: Int) -> Double {
+        frameRateRanges
+            .filter { $0.supports(fps: fps) }
+            .map(\.maxFrameRate)
+            .min() ?? .greatestFiniteMagnitude
+    }
+}
+
+/// Desired resolution and frame rate target for local camera capture.
+struct CaptureVideoTargetProfile: Equatable, Codable, Sendable {
+    let width: Int32
+    let height: Int32
+    let preferredFPS: Int
+    let fallbackFPS: Int
+
+    /// Badminton default: 1080p60 reduces shuttlecock motion blur; falls back to 1080p30.
+    static let badmintonDefault1080p60 = CaptureVideoTargetProfile(
+        width: 1920,
+        height: 1080,
+        preferredFPS: 60,
+        fallbackFPS: 30
+    )
+}
+
+/// Recorded reason whenever the camera could not run at the preferred 1080p60 target.
+enum CaptureVideoFallbackReason: String, Codable, Equatable, Sendable {
+    case deviceDoesNotSupport60FPS = "device_60fps_unsupported"
+    case resolutionUnavailable = "target_resolution_unavailable"
+    case resolutionAndFrameRateUnavailable = "target_resolution_and_fps_unavailable"
+    case formatConfigurationFailed = "format_configuration_failed"
+    case presetFallback = "session_preset_fallback"
+
+    var displayText: String {
+        switch self {
+        case .deviceDoesNotSupport60FPS:
+            "当前镜头不支持 1080p60，已自动回退至 1080p30"
+        case .resolutionUnavailable:
+            "当前镜头不支持 1080p，已自动选择最接近规格"
+        case .resolutionAndFrameRateUnavailable:
+            "当前镜头不支持 1080p60，已回退至可用规格"
+        case .formatConfigurationFailed:
+            "1080p60 参数应用失败，已自动回退至 30 帧"
+        case .presetFallback:
+            "未匹配到 60 帧格式，已回退至系统 1080p30 预设"
+        }
+    }
+
+    var pillLabel: String {
+        switch self {
+        case .resolutionUnavailable:
+            "规格回退"
+        default:
+            "已回退 30 帧"
+        }
+    }
+}
+
+/// Result of pure video format selection.
+struct CaptureVideoFormatSelection: Equatable, Sendable {
+    let candidateIndex: Int?
+    let width: Int32
+    let height: Int32
+    let targetFPS: Int
+    let selectedFPS: Int
+    let fallbackReason: CaptureVideoFallbackReason?
+
+    var didFallback: Bool { fallbackReason != nil }
+}
+
+/// Actual active video capture profile persisted on session manifests and shown in UI.
+struct CaptureVideoProfileMetadata: Codable, Equatable, Sendable {
+    let width: Int32
+    let height: Int32
+    let targetFPS: Int
+    let actualFPS: Int
+    let fallbackReason: CaptureVideoFallbackReason?
+
+    var formatSummary: String {
+        "\(width)x\(height) · \(actualFPS) FPS"
+    }
+
+    var compactPillLabel: String {
+        "\(height)P / \(actualFPS)FPS"
+    }
+
+    var didFallback: Bool { fallbackReason != nil }
+}
+
+/// Deterministic, crash-safe video format selector targeting 1080p60 with explicit
+/// 30fps / closest-resolution / preset fallbacks.
+enum CaptureVideoFormatSelector {
+    static func select(
+        from candidates: [CaptureVideoFormatCandidate],
+        target: CaptureVideoTargetProfile = .badmintonDefault1080p60
+    ) -> CaptureVideoFormatSelection {
+        let exactResolution = candidates.filter {
+            $0.width == target.width && $0.height == target.height
+        }
+
+        if let preferred = bestCandidate(
+            from: exactResolution.filter { $0.supports(fps: target.preferredFPS) },
+            requestedFPS: target.preferredFPS
+        ) {
+            return CaptureVideoFormatSelection(
+                candidateIndex: preferred.index,
+                width: preferred.width,
+                height: preferred.height,
+                targetFPS: target.preferredFPS,
+                selectedFPS: target.preferredFPS,
+                fallbackReason: nil
+            )
+        }
+
+        if let fallback30 = bestCandidate(
+            from: exactResolution.filter { $0.supports(fps: target.fallbackFPS) },
+            requestedFPS: target.fallbackFPS
+        ) {
+            return CaptureVideoFormatSelection(
+                candidateIndex: fallback30.index,
+                width: fallback30.width,
+                height: fallback30.height,
+                targetFPS: target.preferredFPS,
+                selectedFPS: target.fallbackFPS,
+                fallbackReason: .deviceDoesNotSupport60FPS
+            )
+        }
+
+        if let closestPreferred = closestResolutionCandidate(
+            from: candidates.filter { $0.supports(fps: target.preferredFPS) },
+            target: target,
+            requestedFPS: target.preferredFPS
+        ) {
+            return CaptureVideoFormatSelection(
+                candidateIndex: closestPreferred.index,
+                width: closestPreferred.width,
+                height: closestPreferred.height,
+                targetFPS: target.preferredFPS,
+                selectedFPS: target.preferredFPS,
+                fallbackReason: .resolutionUnavailable
+            )
+        }
+
+        if let closestFallback = closestResolutionCandidate(
+            from: candidates.filter { $0.supports(fps: target.fallbackFPS) },
+            target: target,
+            requestedFPS: target.fallbackFPS
+        ) {
+            return CaptureVideoFormatSelection(
+                candidateIndex: closestFallback.index,
+                width: closestFallback.width,
+                height: closestFallback.height,
+                targetFPS: target.preferredFPS,
+                selectedFPS: target.fallbackFPS,
+                fallbackReason: .resolutionAndFrameRateUnavailable
+            )
+        }
+
+        return CaptureVideoFormatSelection(
+            candidateIndex: nil,
+            width: target.width,
+            height: target.height,
+            targetFPS: target.preferredFPS,
+            selectedFPS: target.fallbackFPS,
+            fallbackReason: .presetFallback
+        )
+    }
+
+    private static func bestCandidate(
+        from candidates: [CaptureVideoFormatCandidate],
+        requestedFPS: Int
+    ) -> CaptureVideoFormatCandidate? {
+        candidates.min { isBetterFormat($0, $1, requestedFPS: requestedFPS) }
+    }
+
+    private static func closestResolutionCandidate(
+        from candidates: [CaptureVideoFormatCandidate],
+        target: CaptureVideoTargetProfile,
+        requestedFPS: Int
+    ) -> CaptureVideoFormatCandidate? {
+        let targetArea = Int64(max(0, target.width)) * Int64(max(0, target.height))
+        return candidates.min { lhs, rhs in
+            let lhsArea = Int64(max(0, lhs.width)) * Int64(max(0, lhs.height))
+            let rhsArea = Int64(max(0, rhs.width)) * Int64(max(0, rhs.height))
+            let lhsDistance = abs(lhsArea - targetArea)
+            let rhsDistance = abs(rhsArea - targetArea)
+            if lhsDistance != rhsDistance {
+                return lhsDistance < rhsDistance
+            }
+            if lhsArea != rhsArea {
+                return lhsArea > rhsArea
+            }
+            return isBetterFormat(lhs, rhs, requestedFPS: requestedFPS)
+        }
+    }
+
+    private static func isBetterFormat(
+        _ lhs: CaptureVideoFormatCandidate,
+        _ rhs: CaptureVideoFormatCandidate,
+        requestedFPS: Int
+    ) -> Bool {
+        if lhs.isStandardSDR8Bit != rhs.isStandardSDR8Bit {
+            return lhs.isStandardSDR8Bit
+        }
+        if lhs.isBinned != rhs.isBinned {
+            return !lhs.isBinned
+        }
+        if lhs.supportsAutoStabilization != rhs.supportsAutoStabilization {
+            return lhs.supportsAutoStabilization
+        }
+        let lhsCeiling = quantizedPositive(lhs.tightestMaxFrameRateSupporting(fps: requestedFPS), scale: 100)
+        let rhsCeiling = quantizedPositive(rhs.tightestMaxFrameRateSupporting(fps: requestedFPS), scale: 100)
+        if lhsCeiling != rhsCeiling {
+            return lhsCeiling < rhsCeiling
+        }
+        let lhsFOV = quantizedPositive(Double(lhs.fieldOfView), scale: 10)
+        let rhsFOV = quantizedPositive(Double(rhs.fieldOfView), scale: 10)
+        if lhsFOV != rhsFOV {
+            return lhsFOV > rhsFOV
+        }
+        let lhsZoom = quantizedPositive(lhs.maxZoomFactor, scale: 100)
+        let rhsZoom = quantizedPositive(rhs.maxZoomFactor, scale: 100)
+        if lhsZoom != rhsZoom {
+            return lhsZoom > rhsZoom
+        }
+        return lhs.index < rhs.index
+    }
+
+    private static func quantizedPositive(_ value: Double, scale: Double) -> Int64 {
+        guard value.isFinite, value > 0 else { return 0 }
+        let scaled = (value * scale).rounded()
+        guard scaled.isFinite, scaled < Double(Int64.max) else { return Int64.max }
+        return Int64(scaled)
+    }
+}
+
+/// Pure status banner copy formatter for Record readiness and save completion.
+enum CaptureStatusBannerBuilder {
+    static func readyNotice(
+        audioStatus: CaptureAudioStatus,
+        videoFallbackReason: CaptureVideoFallbackReason?
+    ) -> String? {
+        let silentNotice: String?
+        if audioStatus.isSilent {
+            if audioStatus.reason == .permissionDenied {
+                silentNotice = "麦克风未授权，已切换为无声录像；可在设置中随时开启"
+            } else {
+                silentNotice = audioStatus.bannerHint ?? "当前为无声录像"
+            }
+        } else {
+            silentNotice = nil
+        }
+
+        let fallbackNotice = videoFallbackReason?.displayText
+
+        switch (silentNotice, fallbackNotice) {
+        case (.some(let silent), .some(let fallback)):
+            return "\(silent)；\(fallback)。"
+        case (.some(let silent), .none):
+            return "\(silent)。"
+        case (.none, .some(let fallback)):
+            return "\(fallback)。"
+        case (.none, .none):
+            return nil
+        }
+    }
+
+    static func savedMessage(
+        wasInterrupted: Bool,
+        isSilent: Bool,
+        analysisPersistenceMessage: String?
+    ) -> String {
+        let base: String
+        switch (wasInterrupted, isSilent) {
+        case (true, true):
+            base = "中断前的无声录像已安全保存，可立即回放。"
+        case (false, true):
+            base = "无声录像已保存，可立即回放。"
+        case (true, false):
+            base = "中断前的录像已安全保存，可立即回放。"
+        case (false, false):
+            base = "录像已保存，可立即回放。"
+        }
+        if let analysisPersistenceMessage {
+            return "\(base)\(analysisPersistenceMessage)"
+        }
+        return base
     }
 }
