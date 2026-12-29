@@ -98,6 +98,9 @@
 		E526C7B8B1F3E3CAAAF91496 /* AIServiceState.swift in Sources */ = {isa = PBXBuildFile; fileRef = E61FB761D63986A1EC0A70A9 /* AIServiceState.swift */; };
 		E9A2A736F1EE617EA42C80DD /* MediaStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F37205BE64203A86253D30F3 /* MediaStoreTests.swift */; };
 		E9C3AE687F0F481C94782C68 /* KwilsApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 35C477AB39E121B78486B4C6 /* KwilsApp.swift */; };
+		F4A100160000000000000001 /* CaptureFramingGuide.swift in Sources */ = {isa = PBXBuildFile; fileRef = F4A100160000000000000002 /* CaptureFramingGuide.swift */; };
+		F4A100160000000000000003 /* RecordFramingGuideView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F4A100160000000000000004 /* RecordFramingGuideView.swift */; };
+		F4A100160000000000000005 /* RecordFramingGuideTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F4A100160000000000000006 /* RecordFramingGuideTests.swift */; };
 		ED329928CA982A7C8714415D /* EdgeGatewayService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5573A8A3D1F8F9EB1655FC71 /* EdgeGatewayService.swift */; };
 		ED3E8766FBEE7040A819DE96 /* AutoDirectorContracts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4AB6EADEBC75F759F66FAAA0 /* AutoDirectorContracts.swift */; };
 		F0F6C652037D8DF809B1BAE5 /* CreatorStudioContracts.swift in Sources */ = {isa = PBXBuildFile; fileRef = E8327F3491287D073E444784 /* CreatorStudioContracts.swift */; };
@@ -218,6 +221,9 @@
 		E61FB761D63986A1EC0A70A9 /* AIServiceState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIServiceState.swift; sourceTree = "<group>"; };
 		E686D776933AF27B77C8787F /* MediaDomain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaDomain.swift; sourceTree = "<group>"; };
 		E747C788E00C2DDD7B322656 /* PerceptionModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PerceptionModels.swift; sourceTree = "<group>"; };
+		F4A100160000000000000002 /* CaptureFramingGuide.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureFramingGuide.swift; sourceTree = "<group>"; };
+		F4A100160000000000000004 /* RecordFramingGuideView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordFramingGuideView.swift; sourceTree = "<group>"; };
+		F4A100160000000000000006 /* RecordFramingGuideTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordFramingGuideTests.swift; sourceTree = "<group>"; };
 		E8327F3491287D073E444784 /* CreatorStudioContracts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CreatorStudioContracts.swift; sourceTree = "<group>"; };
 		EE6121F53493964F8F6EAF19 /* ReferenceDesignComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReferenceDesignComponents.swift; sourceTree = "<group>"; };
 		F296A2FC23B20AB2FCFE8526 /* CaptureSources.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureSources.swift; sourceTree = "<group>"; };
@@ -291,6 +297,7 @@
 				7D54C2AD41A30ABD3737B38C /* ProfessionalCaptureView.swift */,
 				2EACC7E7E41E7AB90E70DEB7 /* ProfileView.swift */,
 				15E0355A562F563D90CA0868 /* RecordingReviewSheet.swift */,
+				F4A100160000000000000004 /* RecordFramingGuideView.swift */,
 				B2F5C0DE0000000000000102 /* RecordScorekeeper.swift */,
 				260275F216E5FCD02C861660 /* RecordView.swift */,
 				20FD0217AC3082C6A7C86143 /* ReferenceArenaView.swift */,
@@ -349,6 +356,7 @@
 			children = (
 				9A9082F6DD3E570EF8AB886C /* CaptureContext.swift */,
 				66FE83299CEAE6CDB33EF8E6 /* CaptureDomain.swift */,
+				F4A100160000000000000002 /* CaptureFramingGuide.swift */,
 				E01C9247EC55074C6E8BD756 /* CaptureInterruptionHandler.swift */,
 				691245A803FB374C72D04C6E /* CapturePreflightService.swift */,
 				9D26D4341CA9AB42D5410014 /* MasterTimeline.swift */,
@@ -370,6 +378,7 @@
 				2DB824B6102CE59A6452993A /* Phase3ContractTests.swift */,
 				120C9BA4CDA517868F586D27 /* Phase4ContractTests.swift */,
 				8A9CCCEF38037BFD7F271D3C /* ProfilePhase3Tests.swift */,
+				F4A100160000000000000006 /* RecordFramingGuideTests.swift */,
 				9904BF6CE444D771EBE5611F /* RecordInfrastructureTests.swift */,
 				7F20306FFB3148C6A69A938A /* RecordPhase5CaptureTests.swift */,
 				B2F5C0DE0000000000000104 /* RecordScorekeeperTests.swift */,
@@ -620,6 +629,7 @@
 				6F0AF77B98E83F56E6106CF0 /* CameraDeviceInfrastructure.swift in Sources */,
 				1EA39178CB2018F46F0A31C7 /* CaptureContext.swift in Sources */,
 				82A9465AA6518362A5B95BB7 /* CaptureDomain.swift in Sources */,
+				F4A100160000000000000001 /* CaptureFramingGuide.swift in Sources */,
 				F99D9D05EF673C8504625F37 /* CaptureInterruptionHandler.swift in Sources */,
 				B997F466B8E1154C54CA08AF /* CapturePreflightService.swift in Sources */,
 				B4944DB395665F6249D4A771 /* CaptureService.swift in Sources */,
@@ -663,6 +673,7 @@
 				8F51913C7E8FF6289DCAFDC9 /* ProfessionalCaptureView.swift in Sources */,
 				47DA67863ECDF18F8370595B /* ProfilePhase3Infrastructure.swift in Sources */,
 				28580CFBA559B7941BA1C42B /* ProfileView.swift in Sources */,
+				F4A100160000000000000003 /* RecordFramingGuideView.swift in Sources */,
 				B2F5C0DE0000000000000101 /* RecordScorekeeper.swift in Sources */,
 				E063D5BEC91C90D3EB8D7AB9 /* RecordView.swift in Sources */,
 				CC2DE74686747493E413C218 /* RecordingReviewSheet.swift in Sources */,
@@ -707,6 +718,7 @@
 				B52F9415A3DFC5D94E8D0BB6 /* Phase3ContractTests.swift in Sources */,
 				D53FD9A041C44F2683008DDB /* Phase4ContractTests.swift in Sources */,
 				0B083F054DEB02E8F034955F /* ProfilePhase3Tests.swift in Sources */,
+				F4A100160000000000000005 /* RecordFramingGuideTests.swift in Sources */,
 				0CD5D7E40ECBBDC51943EB46 /* RecordInfrastructureTests.swift in Sources */,
 				0CF5A2D74BF44B3B8507E3F1 /* RecordPhase5CaptureTests.swift in Sources */,
 				B2F5C0DE0000000000000103 /* RecordScorekeeperTests.swift in Sources */,
