@@ -86,6 +86,9 @@
 		CDB87630E7BDDB760C4A0907 /* ReferenceCommunityView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B6FB0DF1F04DB60A91340C91 /* ReferenceCommunityView.swift */; };
 		CFE3906E9DDEF58F5472A441 /* MediaTaskCentersView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 73AFE0755AD4E70A08898C7D /* MediaTaskCentersView.swift */; };
 		CFF4450EAC73F7537C6DFE0E /* AppStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA9DF8BAF6A27E0E60460C81 /* AppStore.swift */; };
+		D4A000000000000000000001 /* SessionAnalysisReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4A000000000000000000002 /* SessionAnalysisReader.swift */; };
+		D4A000000000000000000003 /* ReplayScoreTimeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4A000000000000000000004 /* ReplayScoreTimeline.swift */; };
+		D4A000000000000000000005 /* MediaReplayScoreTimelineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4A000000000000000000006 /* MediaReplayScoreTimelineTests.swift */; };
 		D53FD9A041C44F2683008DDB /* Phase4ContractTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 120C9BA4CDA517868F586D27 /* Phase4ContractTests.swift */; };
 		D58FF59698553D1E6BF533B8 /* SharedComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 70AC126AEC04EAC2DA8E7FBF /* SharedComponents.swift */; };
 		E063D5BEC91C90D3EB8D7AB9 /* RecordView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 260275F216E5FCD02C861660 /* RecordView.swift */; };
@@ -201,6 +204,9 @@
 		CD2C1AFAC7006DAA2C77BCAF /* AIService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIService.swift; sourceTree = "<group>"; };
 		CDB9484BBEDCB140009274CC /* CommunityPublishingContracts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommunityPublishingContracts.swift; sourceTree = "<group>"; };
 		CF49B0F422F285CCFF179C28 /* AIViewModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIViewModels.swift; sourceTree = "<group>"; };
+		D4A000000000000000000002 /* SessionAnalysisReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionAnalysisReader.swift; sourceTree = "<group>"; };
+		D4A000000000000000000004 /* ReplayScoreTimeline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReplayScoreTimeline.swift; sourceTree = "<group>"; };
+		D4A000000000000000000006 /* MediaReplayScoreTimelineTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaReplayScoreTimelineTests.swift; sourceTree = "<group>"; };
 		D8CB65FB04276550E80316ED /* AppRoute.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppRoute.swift; sourceTree = "<group>"; };
 		DAFD49D62D8837090D60FB6E /* APIClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = APIClient.swift; sourceTree = "<group>"; };
 		DF521093C287F0C6211C11E4 /* ProcessingJob.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProcessingJob.swift; sourceTree = "<group>"; };
@@ -353,6 +359,7 @@
 				B2F5C0DE0000000000000004 /* BWFScoreEngineTests.swift */,
 				C0AA5E01C0FFEE0000000002 /* CommunityPhase5Tests.swift */,
 				642840DA7E9DD918B31241E6 /* EdgeGatewayTests.swift */,
+				D4A000000000000000000006 /* MediaReplayScoreTimelineTests.swift */,
 				F37205BE64203A86253D30F3 /* MediaStoreTests.swift */,
 				329C3F104443F53407E1A660 /* PerceptionPipelineTests.swift */,
 				2DB824B6102CE59A6452993A /* Phase3ContractTests.swift */,
@@ -388,6 +395,7 @@
 				F7E2B0F82723629A479A7650 /* AIRuntimeContracts.swift */,
 				4AB6EADEBC75F759F66FAAA0 /* AutoDirectorContracts.swift */,
 				44D5A292314EF82D3758D563 /* SessionAnalysis.swift */,
+				D4A000000000000000000002 /* SessionAnalysisReader.swift */,
 			);
 			path = Analysis;
 			sourceTree = "<group>";
@@ -438,6 +446,7 @@
 				52F51CEC17B5277435048C23 /* MediaStore.swift */,
 				73AFE0755AD4E70A08898C7D /* MediaTaskCentersView.swift */,
 				510AC5594E6D308CF21835E0 /* MediaWorkbenchView.swift */,
+				D4A000000000000000000004 /* ReplayScoreTimeline.swift */,
 			);
 			path = Media;
 			sourceTree = "<group>";
@@ -658,8 +667,10 @@
 				9100DD345EC93851C93868B4 /* ReferenceHomeView.swift in Sources */,
 				88A74E3892637375F26EB4B2 /* ReferenceProfileView.swift in Sources */,
 				B3E06708497945ADE2F63808 /* RemoteCaptureSynchronization.swift in Sources */,
+				D4A000000000000000000003 /* ReplayScoreTimeline.swift in Sources */,
 				8CD1615091B1CED952853A07 /* RuntimeEnvironment.swift in Sources */,
 				F522A1D81263C58FE7F1A97C /* SessionAnalysis.swift in Sources */,
+				D4A000000000000000000001 /* SessionAnalysisReader.swift in Sources */,
 				AC02D82AECF999B848A51AC7 /* SessionEvent.swift in Sources */,
 				154806F64DC00AAB74CA55C0 /* ShareDraftDetailSheet.swift in Sources */,
 				D58FF59698553D1E6BF533B8 /* SharedComponents.swift in Sources */,
@@ -683,6 +694,7 @@
 				B2F5C0DE0000000000000003 /* BWFScoreEngineTests.swift in Sources */,
 				C0AA5E01C0FFEE0000000001 /* CommunityPhase5Tests.swift in Sources */,
 				7244ECE1887FC0D6F55BAA1A /* EdgeGatewayTests.swift in Sources */,
+				D4A000000000000000000005 /* MediaReplayScoreTimelineTests.swift in Sources */,
 				E9A2A736F1EE617EA42C80DD /* MediaStoreTests.swift in Sources */,
 				01A09B7004B75ECACBA9B95A /* PerceptionPipelineTests.swift in Sources */,
 				B52F9415A3DFC5D94E8D0BB6 /* Phase3ContractTests.swift in Sources */,

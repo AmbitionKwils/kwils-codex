@@ -6,7 +6,7 @@ import SwiftUI
 // ============================================================================
 
 enum MediaRoute: Hashable {
-    case asset(UUID), player(UUID), editor(UUID), aiJobs, sync, fieldQA, legacyLibrary
+    case asset(UUID), player(UUID), playerAt(UUID, TimeInterval), editor(UUID), aiJobs, sync, fieldQA, legacyLibrary
 }
 
 struct MediaWorkbenchView: View {
@@ -67,9 +67,16 @@ struct MediaWorkbenchView: View {
             }
             .navigationDestination(for: MediaRoute.self) { route in
                 switch route {
-                case .asset(let id): AssetDetailView(assetID: id)
+                case .asset(let id):
+                    AssetDetailView(assetID: id) { seconds in
+                        path.append(.playerAt(id, seconds))
+                    }
                 case .player(let id):
                     if let a = media.asset(id) { KwilsPlayerView(asset: a, sources: playbackSources(a)) }
+                case .playerAt(let id, let seconds):
+                    if let a = media.asset(id) {
+                        KwilsPlayerView(asset: a, sources: playbackSources(a), initialSeekTime: seconds)
+                    }
                 case .editor(let id): KwilsEditorView(assetID: id)
                 case .aiJobs: AIJobsCenterView()
                 case .sync: SyncCenterView()
@@ -389,12 +396,25 @@ struct AssetDetailView: View {
     @Environment(AppStore.self) private var app
     @Environment(\.dismiss) private var dismiss
     let assetID: UUID
+    private let analysisReader: any SessionAnalysisReading
+    private let onJumpToTime: ((TimeInterval) -> Void)?
 
     @State private var selectedHighlightType = "自动"
     @State private var selectedTemplate: ExportPreset = .hd1080p30
     @State private var notice: String?
     @State private var showingDeleteConfirmation = false
     @State private var creatorEntry: CreatorStudioEntry?
+    @State private var scoreTimelineState: ReplayScoreTimelineLoadState = .loading
+
+    init(
+        assetID: UUID,
+        analysisReader: any SessionAnalysisReading = LocalSessionAnalysisReader(),
+        onJumpToTime: ((TimeInterval) -> Void)? = nil
+    ) {
+        self.assetID = assetID
+        self.analysisReader = analysisReader
+        self.onJumpToTime = onJumpToTime
+    }
 
     private var asset: RecordingAsset? { media.asset(assetID) }
     private var latestExportTask: ExportTask? {
@@ -447,6 +467,7 @@ struct AssetDetailView: View {
                     releaseControls(asset)
                     aiProgressSection(asset)
                     highlightTimeline(asset)
+                    scoreTimelineSection(asset)
                     rallyTimeline(asset)
                     playerDetailSection(asset)
                     infoSection(asset)
@@ -483,6 +504,9 @@ struct AssetDetailView: View {
             if let creatorEntry {
                 CreatorStudioView(entry: creatorEntry)
             }
+        }
+        .task(id: assetID) {
+            await loadScoreTimeline()
         }
         .task(id: notice) {
             guard notice != nil else { return }
@@ -732,6 +756,40 @@ struct AssetDetailView: View {
         }
         .padding(14).background(Brand.surface, in: RoundedRectangle(cornerRadius: Radius.lg))
         .overlay { RoundedRectangle(cornerRadius: Radius.lg).stroke(Brand.hairline) }
+    }
+
+    private func scoreTimelineSection(_ asset: RecordingAsset) -> some View {
+        ReplayScoreTimelineSectionView(
+            state: scoreTimelineState,
+            initialVisibleLimit: 6,
+            onSelectEvent: { item in
+                onJumpToTime?(item.timestampSeconds)
+            },
+            onSelectRun: { run in
+                onJumpToTime?(run.startSeconds)
+            },
+            onRetry: {
+                Task { await loadScoreTimeline() }
+            }
+        )
+    }
+
+    private func loadScoreTimeline() async {
+        guard let asset else {
+            scoreTimelineState = .loaded(.empty)
+            return
+        }
+        scoreTimelineState = .loading
+        let outcome = await analysisReader.loadAnalysis(for: asset)
+        guard !Task.isCancelled else { return }
+        switch outcome {
+        case .loaded(let analysis, _):
+            scoreTimelineState = .loaded(ReplayScoreTimelineBuilder.build(from: analysis))
+        case .missing:
+            scoreTimelineState = .loaded(.empty)
+        case .failed(let error):
+            scoreTimelineState = .failed(error.errorDescription ?? "无法读取本场记分记录，请稍后重试。")
+        }
     }
 
     private func rallyTimeline(_ asset: RecordingAsset) -> some View {
