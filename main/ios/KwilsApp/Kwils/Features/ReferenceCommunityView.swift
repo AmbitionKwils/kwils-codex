@@ -3362,9 +3362,18 @@ struct ReferenceCommunityPublishFlow: View {
 
     let onPublished: (Post) -> Void
     let initialDraft: CommunityComposerDraftForm?
+    let initialPrefill: CommunityHighlightPrefill?
+    private let analysisReader: any SessionAnalysisReading
 
-    init(initialDraft: CommunityComposerDraftForm? = nil, onPublished: @escaping (Post) -> Void) {
+    init(
+        initialDraft: CommunityComposerDraftForm? = nil,
+        initialPrefill: CommunityHighlightPrefill? = nil,
+        analysisReader: any SessionAnalysisReading = LocalSessionAnalysisReader(),
+        onPublished: @escaping (Post) -> Void
+    ) {
         self.initialDraft = initialDraft
+        self.initialPrefill = initialPrefill
+        self.analysisReader = analysisReader
         self.onPublished = onPublished
     }
 
@@ -3403,6 +3412,8 @@ struct ReferenceCommunityPublishFlow: View {
     @State private var videoItem: PhotosPickerItem?
     @State private var imageItems: [PhotosPickerItem] = []
     @State private var composer = CommunityPostComposerController()
+    @State private var hasHydratedInitialDraft = false
+    @State private var resolvedPrefill: CommunityHighlightPrefill?
 
     var body: some View {
         NavigationStack {
@@ -3411,6 +3422,7 @@ struct ReferenceCommunityPublishFlow: View {
                 ScrollView(showsIndicators: false) {
                     VStack(alignment: .leading, spacing: 18) {
                         publishStateCard
+                        prefillQuickConfirmBanner
                         currentStep
                     }
                     .padding(18)
@@ -3441,20 +3453,16 @@ struct ReferenceCommunityPublishFlow: View {
             }
         }
         .task {
+            guard !hasHydratedInitialDraft else { return }
+            hasHydratedInitialDraft = true
+            if let initialPrefill {
+                resolvedPrefill = initialPrefill
+            }
             if let draft = initialDraft ?? composer.restoreDraft() {
-                selectedType = draft.type
-                title = draft.title
-                bodyText = draft.body
-                tagsText = draft.tags.joined(separator: " ")
-                location = draft.location ?? ""
-                visibility = draft.visibility
-                mediaReference = draft.mediaReference
-                if let videoPath = draft.videoPath {
-                    pickedVideo = ImportedMovie(url: URL(fileURLWithPath: videoPath))
+                applyFormState(draft)
+                if resolvedPrefill == nil, let reference = draft.mediaReference {
+                    await refreshPrefill(for: reference, applyToEmptyFields: true)
                 }
-                pickedImagePaths = draft.imagePaths
-                pickedImages = draft.imagePaths.compactMap { UIImage(contentsOfFile: $0) }
-                uploadedImageMedia = draft.uploadedImageMedia
             }
         }
         .onDisappear {
@@ -3713,17 +3721,19 @@ struct ReferenceCommunityPublishFlow: View {
     private var tagsStep: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("标签")
-                .font(.system(size: 20, weight: .bold))
+                .font(.title3.weight(.bold))
                 .foregroundStyle(ReferenceDesign.ink)
             TextField("用空格分隔，例如 接杀 双打 训练", text: $tagsText)
-                .font(.system(size: 15))
+                .font(.body)
                 .padding(16)
-                .background(.white, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .background(ReferenceDesign.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                 .overlay {
                     RoundedRectangle(cornerRadius: 18, style: .continuous)
                         .stroke(ReferenceDesign.line, lineWidth: 1)
                 }
                 .accessibilityIdentifier("kwils.community.composer.tags")
+
+            prefillTagSuggestionsSection
         }
     }
 
@@ -3826,7 +3836,197 @@ struct ReferenceCommunityPublishFlow: View {
             // .cancelled：保留当前草稿与已选视频，不做任何改动。
             if case .rendered(let reference) = result {
                 mediaReference = reference
+                Task { await refreshPrefill(for: reference, applyToEmptyFields: true) }
             }
+        }
+    }
+
+    @ViewBuilder
+    private var prefillQuickConfirmBanner: some View {
+        if step != .publish, isReadyForDirectPublish {
+            VStack(alignment: .leading, spacing: 12) {
+                Label(
+                    resolvedPrefill?.matchStatus.hasScore == true
+                        ? "已从本场记录预填比分与标签"
+                        : "素材与内容已就绪",
+                    systemImage: "sparkles"
+                )
+                .font(.subheadline.weight(.bold))
+                .foregroundStyle(ReferenceDesign.ink)
+
+                if let prefill = resolvedPrefill,
+                   let summary = prefillSummaryPreview(prefill) {
+                    Text(summary)
+                        .font(.caption)
+                        .foregroundStyle(ReferenceDesign.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                Button {
+                    step = .publish
+                } label: {
+                    HStack(spacing: 6) {
+                        Text("直达确认发布")
+                            .font(.subheadline.weight(.bold))
+                        Image(systemName: "arrow.right.circle.fill")
+                            .font(.subheadline.weight(.bold))
+                    }
+                    .foregroundStyle(ReferenceDesign.onAccent)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .background(ReferenceDesign.lime, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("kwils.community.composer.quick-confirm")
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(ReferenceDesign.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .stroke(ReferenceDesign.line, lineWidth: 1)
+            }
+            .accessibilityIdentifier("kwils.community.composer.prefill-banner")
+        }
+    }
+
+    @ViewBuilder
+    private var prefillTagSuggestionsSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if let suggestions = resolvedPrefill?.tagSuggestions, !suggestions.isEmpty {
+                Text("来自本场记录的标签建议")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(ReferenceDesign.secondary)
+
+                LazyVGrid(
+                    columns: [GridItem(.adaptive(minimum: 104), spacing: 8)],
+                    alignment: .leading,
+                    spacing: 8
+                ) {
+                    ForEach(suggestions) { suggestion in
+                        let isSelected = parsedTags.contains(suggestion.tag)
+                        Button {
+                            toggleSuggestedTag(suggestion.tag)
+                        } label: {
+                            HStack(spacing: 4) {
+                                Text("#\(suggestion.tag)")
+                                    .font(.footnote.weight(.semibold))
+                                    .lineLimit(1)
+                                Image(systemName: isSelected ? "checkmark.circle.fill" : "plus.circle")
+                                    .font(.caption.weight(.bold))
+                            }
+                            .foregroundStyle(isSelected ? ReferenceDesign.onMedia : ReferenceDesign.ink)
+                            .padding(.horizontal, 12)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .background(
+                                isSelected ? ReferenceDesign.ink : ReferenceDesign.surface,
+                                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            )
+                            .overlay {
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .stroke(isSelected ? ReferenceDesign.ink : ReferenceDesign.line, lineWidth: 1)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("标签 \(suggestion.tag)")
+                        .accessibilityAddTraits(isSelected ? .isSelected : [])
+                        .accessibilityIdentifier("kwils.community.composer.tag-chip.\(suggestion.tag)")
+                    }
+                }
+            }
+
+            if selectedType == .highlight || selectedType == .video || resolvedPrefill != nil {
+                let strokeNotice = resolvedPrefill?.strokeTagAvailability.noticeText
+                    ?? CommunityHighlightPrefillBuilder.defaultStrokePendingNotice
+                Label(strokeNotice, systemImage: "info.circle")
+                    .font(.caption)
+                    .foregroundStyle(ReferenceDesign.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("kwils.community.composer.stroke-ai-notice")
+            }
+        }
+    }
+
+    private func prefillSummaryPreview(_ prefill: CommunityHighlightPrefill) -> String? {
+        let parts = [
+            prefill.scoreSummaryText,
+            prefill.durationSummaryText
+        ].compactMap { $0 }.filter { !$0.isEmpty }
+        guard !parts.isEmpty else { return nil }
+        return parts.joined(separator: "\n")
+    }
+
+    private var isReadyForDirectPublish: Bool {
+        guard canPublish, !composer.isBusy else { return false }
+        switch selectedType {
+        case .video, .highlight:
+            return pickedVideo != nil && mediaReference?.playbackAssetID != nil
+        case .images:
+            return !pickedImages.isEmpty
+        default:
+            return true
+        }
+    }
+
+    private func toggleSuggestedTag(_ tag: String) {
+        var current = parsedTags
+        if let index = current.firstIndex(of: tag) {
+            current.remove(at: index)
+        } else {
+            current.append(tag)
+        }
+        tagsText = current.joined(separator: " ")
+    }
+
+    @MainActor
+    private func applyFormState(_ draft: CommunityComposerDraftForm) {
+        selectedType = draft.type
+        title = draft.title
+        bodyText = draft.body
+        tagsText = draft.tags.joined(separator: " ")
+        location = draft.location ?? ""
+        visibility = draft.visibility
+        mediaReference = draft.mediaReference
+        if let videoPath = draft.videoPath {
+            pickedVideo = ImportedMovie(url: URL(fileURLWithPath: videoPath))
+        }
+        pickedImagePaths = draft.imagePaths
+        pickedImages = draft.imagePaths.compactMap { UIImage(contentsOfFile: $0) }
+        uploadedImageMedia = draft.uploadedImageMedia
+    }
+
+    @MainActor
+    private func refreshPrefill(
+        for reference: CommunityMediaReference,
+        applyToEmptyFields: Bool
+    ) async {
+        let loader = CommunityHighlightPrefillLoader(analysisReader: analysisReader)
+        let sourceAsset = media.asset(reference.sourceAssetID)
+        let loaded = await loader.loadPrefill(
+            for: reference,
+            sourceAsset: sourceAsset,
+            requestedHighlight: selectedType == .highlight
+        )
+        resolvedPrefill = loaded
+        guard applyToEmptyFields else { return }
+        let currentForm = CommunityComposerDraftForm(
+            type: selectedType,
+            title: title,
+            body: bodyText,
+            tags: parsedTags,
+            location: location.isEmpty ? nil : location,
+            videoPath: pickedVideo?.url.path ?? reference.localPath,
+            imagePaths: pickedImagePaths,
+            uploadedImageMedia: uploadedImageMedia,
+            visibility: visibility,
+            mediaReference: reference
+        )
+        let merged = loaded.applyingIfEmpty(to: currentForm)
+        title = merged.title
+        bodyText = merged.body
+        tagsText = merged.tags.joined(separator: " ")
+        location = merged.location ?? ""
+        if pickedVideo == nil, let videoPath = merged.videoPath {
+            pickedVideo = ImportedMovie(url: URL(fileURLWithPath: videoPath))
         }
     }
 

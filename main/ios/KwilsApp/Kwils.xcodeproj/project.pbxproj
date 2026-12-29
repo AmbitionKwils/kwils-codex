@@ -40,6 +40,8 @@
 		5FCF0B73326758BC67EB7BAE /* MediaProcessingJob.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7BF6E8B322BF1740536565BE /* MediaProcessingJob.swift */; };
 		60DCDF7351EC76E2A61973EC /* KwilsDeviceProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = 95B15E3C032BF9CC55BA1631 /* KwilsDeviceProtocol.swift */; };
 		64984F473EA25F3F6903EB42 /* AppStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA1E9A06AE04054B4F3791EA /* AppStoreTests.swift */; };
+		C0AA5E01C0FFEE0000000011 /* CommunityHighlightPrefill.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0AA5E01C0FFEE0000000012 /* CommunityHighlightPrefill.swift */; };
+		C0AA5E01C0FFEE0000000013 /* CommunityHighlightPrefillTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0AA5E01C0FFEE0000000014 /* CommunityHighlightPrefillTests.swift */; };
 		C0AA5E01C0FFEE0000000001 /* CommunityPhase5Tests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0AA5E01C0FFEE0000000002 /* CommunityPhase5Tests.swift */; };
 		65B3352C999CEFDB8F300491 /* LocalHighlightExporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 624CE908EBE467D9ACC2B90B /* LocalHighlightExporter.swift */; };
 		66154AA594B8FCCDA7245446 /* HomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BABD9A49DAA94FF3707EFB7D /* HomeView.swift */; };
@@ -211,6 +213,7 @@
 		C486B80B91D98997DAF1FAF0 /* KwilsEditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KwilsEditorView.swift; sourceTree = "<group>"; };
 		CA07F473ED84CF7E011D5F79 /* BackendInfrastructure.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackendInfrastructure.swift; sourceTree = "<group>"; };
 		CD2C1AFAC7006DAA2C77BCAF /* AIService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIService.swift; sourceTree = "<group>"; };
+		C0AA5E01C0FFEE0000000012 /* CommunityHighlightPrefill.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommunityHighlightPrefill.swift; sourceTree = "<group>"; };
 		CDB9484BBEDCB140009274CC /* CommunityPublishingContracts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommunityPublishingContracts.swift; sourceTree = "<group>"; };
 		CF49B0F422F285CCFF179C28 /* AIViewModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIViewModels.swift; sourceTree = "<group>"; };
 		D4A000000000000000000002 /* SessionAnalysisReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionAnalysisReader.swift; sourceTree = "<group>"; };
@@ -234,6 +237,7 @@
 		F37205BE64203A86253D30F3 /* MediaStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaStoreTests.swift; sourceTree = "<group>"; };
 		F7E2B0F82723629A479A7650 /* AIRuntimeContracts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIRuntimeContracts.swift; sourceTree = "<group>"; };
 		FA1E9A06AE04054B4F3791EA /* AppStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppStoreTests.swift; sourceTree = "<group>"; };
+		C0AA5E01C0FFEE0000000014 /* CommunityHighlightPrefillTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommunityHighlightPrefillTests.swift; sourceTree = "<group>"; };
 		C0AA5E01C0FFEE0000000002 /* CommunityPhase5Tests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommunityPhase5Tests.swift; sourceTree = "<group>"; };
 		FF2CAF401DE9BB366200EFB4 /* AIModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIModels.swift; sourceTree = "<group>"; };
 		FFEE58A262814EDCCF47D216 /* GearView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GearView.swift; sourceTree = "<group>"; };
@@ -333,6 +337,7 @@
 		46A9705F740885DA175202E8 /* Media */ = {
 			isa = PBXGroup;
 			children = (
+				C0AA5E01C0FFEE0000000012 /* CommunityHighlightPrefill.swift */,
 				CDB9484BBEDCB140009274CC /* CommunityPublishingContracts.swift */,
 				E8327F3491287D073E444784 /* CreatorStudioContracts.swift */,
 				7BF6E8B322BF1740536565BE /* MediaProcessingJob.swift */,
@@ -375,6 +380,7 @@
 			children = (
 				FA1E9A06AE04054B4F3791EA /* AppStoreTests.swift */,
 				B2F5C0DE0000000000000004 /* BWFScoreEngineTests.swift */,
+				C0AA5E01C0FFEE0000000014 /* CommunityHighlightPrefillTests.swift */,
 				C0AA5E01C0FFEE0000000002 /* CommunityPhase5Tests.swift */,
 				642840DA7E9DD918B31241E6 /* EdgeGatewayTests.swift */,
 				D4A000000000000000000006 /* MediaReplayScoreTimelineTests.swift */,
@@ -641,6 +647,7 @@
 				B4944DB395665F6249D4A771 /* CaptureService.swift in Sources */,
 				6DFA0F7A0B493D224E71242E /* CaptureSources.swift in Sources */,
 				2C73F68B3BFA4AE2BA6A530A /* CaptureStudioView.swift in Sources */,
+				C0AA5E01C0FFEE0000000011 /* CommunityHighlightPrefill.swift in Sources */,
 				567FA0591EA81EAEA33B399C /* CommunityPublishingContracts.swift in Sources */,
 				FB26EB6879A9FB945F869673 /* CommunityView.swift in Sources */,
 				4588F007E366E4805FCA6529 /* CourtCalibration.swift in Sources */,
@@ -717,6 +724,7 @@
 			files = (
 				64984F473EA25F3F6903EB42 /* AppStoreTests.swift in Sources */,
 				B2F5C0DE0000000000000003 /* BWFScoreEngineTests.swift in Sources */,
+				C0AA5E01C0FFEE0000000013 /* CommunityHighlightPrefillTests.swift in Sources */,
 				C0AA5E01C0FFEE0000000001 /* CommunityPhase5Tests.swift in Sources */,
 				7244ECE1887FC0D6F55BAA1A /* EdgeGatewayTests.swift in Sources */,
 				D4A000000000000000000005 /* MediaReplayScoreTimelineTests.swift in Sources */,
