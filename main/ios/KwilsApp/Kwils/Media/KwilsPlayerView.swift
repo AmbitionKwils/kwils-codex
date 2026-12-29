@@ -29,6 +29,9 @@ final class KwilsPlayerModel {
     // 记分事件时间轴（只读消费 SessionAnalysis）
     private(set) var scoreTimelineState: ReplayScoreTimelineLoadState = .loading
 
+    // 回放回合列表与筛选（复用同一份 SessionAnalysis 投影）
+    private(set) var rallyListState: ReplayRallyListLoadState = .loading
+
     var scoreTimeline: ReplayScoreTimeline? {
         if case .loaded(let timeline) = scoreTimelineState, !timeline.isEmpty {
             return timeline
@@ -38,6 +41,17 @@ final class KwilsPlayerModel {
 
     var activeScoreItem: ReplayScoreEventItem? {
         scoreTimeline?.activeItem(at: current)
+    }
+
+    var rallyList: ReplayRallyList? {
+        if case .loaded(let list) = rallyListState, !list.isEmpty {
+            return list
+        }
+        return nil
+    }
+
+    var activeRally: ReplayRallyItem? {
+        rallyList?.activeRally(at: current)
     }
 
     private let analysisReader: any SessionAnalysisReading
@@ -110,15 +124,30 @@ final class KwilsPlayerModel {
 
     func loadScoreTimeline() async {
         scoreTimelineState = .loading
+        rallyListState = .loading
         let outcome = await analysisReader.loadAnalysis(for: asset)
         guard !Task.isCancelled else { return }
         switch outcome {
         case .loaded(let analysis, _):
-            scoreTimelineState = .loaded(ReplayScoreTimelineBuilder.build(from: analysis))
+            let timeline = ReplayScoreTimelineBuilder.build(from: analysis)
+            scoreTimelineState = .loaded(timeline)
+            rallyListState = .loaded(
+                ReplayRallyListBuilder.build(from: timeline, events: analysis.events)
+            )
         case .missing:
             scoreTimelineState = .loaded(.empty)
+            rallyListState = .loaded(.empty)
         case .failed(let error):
-            scoreTimelineState = .failed(error.errorDescription ?? "无法读取本场记分记录，请稍后重试。")
+            let message = error.errorDescription ?? "无法读取本场记分记录，请稍后重试。"
+            scoreTimelineState = .failed(message)
+            rallyListState = .failed(message)
+        }
+    }
+
+    func jumpToRally(_ rally: ReplayRallyItem) {
+        seek(to: rally.playbackSeekSeconds)
+        if hasPlayableSource, !isPlaying {
+            togglePlay()
         }
     }
 
@@ -344,6 +373,12 @@ struct KwilsPlayerView: View {
                     pipButton
                 }
                 abLoopRow
+                ReplayRallyListSectionView(
+                    state: model.rallyListState,
+                    activeRallyID: model.activeRally?.id,
+                    onSelectRally: { rally in model.jumpToRally(rally) },
+                    onRetry: { Task { await model.loadScoreTimeline() } }
+                )
                 ReplayScoreTimelineSectionView(
                     state: model.scoreTimelineState,
                     activeEventID: model.activeScoreItem?.id,
