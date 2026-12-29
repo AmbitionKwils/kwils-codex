@@ -200,6 +200,14 @@ final class CaptureEngine: ObservableObject {
         recorder.setZoomFactor(zoomFactor)
     }
 
+    func setExposureLocked(_ locked: Bool) {
+        recorder.setExposureLocked(locked)
+    }
+
+    func setWhiteBalanceLocked(_ locked: Bool) {
+        recorder.setWhiteBalanceLocked(locked)
+    }
+
     func addHighlightMarker() {
         recorder.addMarker(kind: "精彩标记", icon: "sparkles")
     }
@@ -740,13 +748,21 @@ final class RecordViewModel: ObservableObject {
     @Published private(set) var videoFormatFallbackReason: CaptureVideoFallbackReason?
     @Published private(set) var networkSummary = "网络检测中"
     @Published private(set) var batterySummary = "电量 --"
+    @Published private(set) var batteryPercentage: Int?
+    @Published private(set) var isBatteryCharging = false
     @Published private(set) var deviceCountSummary = "0 镜头"
     @Published private(set) var freeSpaceSummary = "可用存储 --"
+    @Published private(set) var availableStorageBytes: Int64 = 0
     @Published private(set) var storageLevel: CaptureStorageLevel = .healthy
     @Published private(set) var thermalSummary = "温度检测中"
     @Published private(set) var thermalState: CaptureThermalState = .nominal
     @Published private(set) var activeAutoStopReason: CaptureAutoStopReason?
     @Published private(set) var orientationSummary = "竖屏"
+    @Published private(set) var isLandscapeCapture = false
+    @Published private(set) var exposureLocked = false
+    @Published private(set) var whiteBalanceLocked = false
+    @Published private(set) var framingGuidePreferences: CaptureFramingGuidePreferences
+    @Published private(set) var preCaptureChecklistState: CapturePreCaptureChecklistState
     @Published private(set) var controlRotationDegrees: Double = 0
     @Published private(set) var previewOverlayOrientation: PerceptionImageOrientation = .up
     @Published private(set) var latestRecording: Recording?
@@ -789,6 +805,26 @@ final class RecordViewModel: ObservableObject {
         guard maximumZoomFactor > minimumZoomFactor else { return false }
         return state == .ready || state == .recording || state == .paused || state == .saved
     }
+    var shouldShowFramingGuideOverlay: Bool {
+        guard framingGuidePreferences.isGuideVisible else { return false }
+        switch state {
+        case .ready, .saved:
+            return true
+        default:
+            return false
+        }
+    }
+    var shouldShowPreCaptureChecklist: Bool {
+        switch state {
+        case .ready, .saved:
+            return true
+        default:
+            return false
+        }
+    }
+    var canAdjustCameraParameters: Bool {
+        state == .ready || state == .recording || state == .paused || state == .saved
+    }
     var showOpenSettingsAction = false
 
     private var store: AppStore?
@@ -803,11 +839,15 @@ final class RecordViewModel: ObservableObject {
     private var networkMonitor: NWPathMonitor?
     private let networkQueue = DispatchQueue(label: "com.kwils.record.network")
     private var batteryToken: NSObjectProtocol?
+    private var batteryStateToken: NSObjectProtocol?
     private var thermalToken: NSObjectProtocol?
     private var snapshotResetTask: Task<Void, Never>?
     private let featureFlags: FeatureFlagConfiguration
     private let storagePolicy: CaptureStoragePolicy
     private let thermalPolicy: CaptureThermalProtectionPolicy
+    private let checklistEvaluator: CapturePreCaptureChecklistEvaluator
+    private let framingGuidePreferencesStore: CaptureFramingGuidePreferencesStore
+    private let batterySnapshotProvider: @MainActor () -> (percentage: Int?, isCharging: Bool)
     private let thermalStateProvider: @Sendable () -> CaptureThermalState
     private var recoveryMachine = CaptureInterruptionRecoveryMachine()
     private var hasWarnedThermalSeriousInSession = false
@@ -832,12 +872,38 @@ final class RecordViewModel: ObservableObject {
         scoreViewModel: RecordScoreViewModel? = nil,
         storagePolicy: CaptureStoragePolicy = .default,
         thermalPolicy: CaptureThermalProtectionPolicy = .default,
+        framingGuidePreferencesStore: CaptureFramingGuidePreferencesStore = CaptureFramingGuidePreferencesStore(),
         availableStorageBytesProvider: @escaping @Sendable () -> Int64 = RecordingEngine.availableFreeSpaceBytes,
-        thermalStateProvider: @escaping @Sendable () -> CaptureThermalState = CaptureCoordinator.systemThermalState
+        thermalStateProvider: @escaping @Sendable () -> CaptureThermalState = CaptureCoordinator.systemThermalState,
+        batterySnapshotProvider: @escaping @MainActor () -> (percentage: Int?, isCharging: Bool) = RecordViewModel.systemBatterySnapshot
     ) {
         self.storagePolicy = storagePolicy
         self.thermalPolicy = thermalPolicy
+        let resolvedChecklistEvaluator = CapturePreCaptureChecklistEvaluator(storagePolicy: storagePolicy)
+        self.checklistEvaluator = resolvedChecklistEvaluator
+        self.framingGuidePreferencesStore = framingGuidePreferencesStore
         self.thermalStateProvider = thermalStateProvider
+        self.batterySnapshotProvider = batterySnapshotProvider
+        let initialPreferences = framingGuidePreferencesStore.load()
+        let initialStorageBytes = max(0, availableStorageBytesProvider())
+        let initialThermal = thermalStateProvider()
+        let initialBattery = batterySnapshotProvider()
+        _framingGuidePreferences = Published(initialValue: initialPreferences)
+        _preCaptureChecklistState = Published(
+            initialValue: resolvedChecklistEvaluator.evaluate(
+                CapturePreCaptureChecklistInput(
+                    isLandscapeCapture: false,
+                    batteryPercentage: initialBattery.percentage,
+                    isBatteryCharging: initialBattery.isCharging,
+                    availableStorageBytes: initialStorageBytes,
+                    thermalState: initialThermal,
+                    hasManualCourtCalibration: false,
+                    isGuideVisible: initialPreferences.isGuideVisible,
+                    courtLineMode: initialPreferences.courtLineMode,
+                    mountPerspective: initialPreferences.mountPerspective
+                )
+            )
+        )
         self.captureContext = captureContext
         self.captureAccessToken = captureAccessToken
         self.validateCaptureAccess = validateCaptureAccess
@@ -882,6 +948,10 @@ final class RecordViewModel: ObservableObject {
             )
         }
         self.scoreViewModel = resolvedScoreViewModel
+        self.availableStorageBytes = initialStorageBytes
+        self.thermalState = initialThermal
+        self.batteryPercentage = initialBattery.percentage
+        self.isBatteryCharging = initialBattery.isCharging
         resolvedScoreViewModel.objectWillChange
             .sink { [weak self] _ in
                 self?.objectWillChange.send()
@@ -948,10 +1018,14 @@ final class RecordViewModel: ObservableObject {
         if let batteryToken {
             NotificationCenter.default.removeObserver(batteryToken)
         }
+        if let batteryStateToken {
+            NotificationCenter.default.removeObserver(batteryStateToken)
+        }
         if let thermalToken {
             NotificationCenter.default.removeObserver(thermalToken)
         }
         batteryToken = nil
+        batteryStateToken = nil
         thermalToken = nil
         coordinator.captureEngine.shutdown()
     }
@@ -1186,6 +1260,7 @@ final class RecordViewModel: ObservableObject {
             do {
                 _ = try await self.coordinator.saveCalibration(calibration)
                 self.aiTools.courtCalibrationEnabled = true
+                self.recomputePreCaptureChecklist()
                 self.calibrationDraft = nil
                 self.presentBanner("球场校准已保存到当前镜头。")
             } catch {
@@ -1231,6 +1306,78 @@ final class RecordViewModel: ObservableObject {
             return
         }
         coordinator.captureEngine.setZoomFactor(value)
+    }
+
+    func setExposureLocked(_ locked: Bool) {
+        guard canAdjustCameraParameters else { return }
+        coordinator.captureEngine.setExposureLocked(locked)
+    }
+
+    func setWhiteBalanceLocked(_ locked: Bool) {
+        guard canAdjustCameraParameters else { return }
+        coordinator.captureEngine.setWhiteBalanceLocked(locked)
+    }
+
+    func toggleFramingGuideVisible() {
+        setFramingGuideVisible(!framingGuidePreferences.isGuideVisible)
+    }
+
+    func setFramingGuideVisible(_ visible: Bool) {
+        guard framingGuidePreferences.isGuideVisible != visible else { return }
+        framingGuidePreferences.isGuideVisible = visible
+        persistFramingGuidePreferences()
+    }
+
+    func setFramingCourtLineMode(_ mode: CaptureCourtLineMode) {
+        guard framingGuidePreferences.courtLineMode != mode else { return }
+        framingGuidePreferences.courtLineMode = mode
+        persistFramingGuidePreferences()
+    }
+
+    func setFramingMountPerspective(_ perspective: CaptureCameraMountPerspective) {
+        guard framingGuidePreferences.mountPerspective != perspective else { return }
+        framingGuidePreferences.mountPerspective = perspective
+        persistFramingGuidePreferences()
+    }
+
+    func setFramingShowsSafeZone(_ showsSafeZone: Bool) {
+        guard framingGuidePreferences.showsSafeZone != showsSafeZone else { return }
+        framingGuidePreferences.showsSafeZone = showsSafeZone
+        persistFramingGuidePreferences()
+    }
+
+    func togglePreCaptureChecklistExpanded() {
+        framingGuidePreferences.isChecklistExpanded.toggle()
+        persistFramingGuidePreferences()
+    }
+
+    private func persistFramingGuidePreferences() {
+        framingGuidePreferencesStore.save(framingGuidePreferences)
+        recomputePreCaptureChecklist()
+    }
+
+    func recomputePreCaptureChecklist() {
+        preCaptureChecklistState = checklistEvaluator.evaluate(
+            CapturePreCaptureChecklistInput(
+                isLandscapeCapture: isLandscapeCapture,
+                batteryPercentage: batteryPercentage,
+                isBatteryCharging: isBatteryCharging,
+                availableStorageBytes: availableStorageBytes,
+                thermalState: thermalState,
+                hasManualCourtCalibration: aiTools.courtCalibrationEnabled,
+                isGuideVisible: framingGuidePreferences.isGuideVisible,
+                courtLineMode: framingGuidePreferences.courtLineMode,
+                mountPerspective: framingGuidePreferences.mountPerspective
+            )
+        )
+    }
+
+    static func systemBatterySnapshot() -> (percentage: Int?, isCharging: Bool) {
+        let level = UIDevice.current.batteryLevel
+        let percentage: Int? = level < 0 ? nil : min(max(Int((level * 100).rounded()), 0), 100)
+        let state = UIDevice.current.batteryState
+        let isCharging = state == .charging || state == .full
+        return (percentage, isCharging)
     }
 
     func playbackRecording() -> Recording? {
@@ -1322,6 +1469,7 @@ final class RecordViewModel: ObservableObject {
         guard activeSlotID == cameraID else { return }
         aiTools.courtCalibrationEnabled = calibration != nil
         syncPerceptionConfiguration()
+        recomputePreCaptureChecklist()
     }
 
     private func bindRecorder() {
@@ -1411,6 +1559,23 @@ final class RecordViewModel: ObservableObject {
         recorder.$captureOrientationLabel
             .receive(on: RunLoop.main)
             .assign(to: &$orientationSummary)
+
+        recorder.$isLandscapeCapture
+            .receive(on: RunLoop.main)
+            .sink { [weak self] isLandscape in
+                guard let self else { return }
+                self.isLandscapeCapture = isLandscape
+                self.recomputePreCaptureChecklist()
+            }
+            .store(in: &cancellables)
+
+        recorder.$exposureLocked
+            .receive(on: RunLoop.main)
+            .assign(to: &$exposureLocked)
+
+        recorder.$whiteBalanceLocked
+            .receive(on: RunLoop.main)
+            .assign(to: &$whiteBalanceLocked)
 
         recorder.$controlRotationDegrees
             .receive(on: RunLoop.main)
@@ -1570,10 +1735,12 @@ final class RecordViewModel: ObservableObject {
 
     func checkStorageProtectionDuringRecording() {
         let freeBytes = coordinator.currentAvailableStorageBytes()
+        availableStorageBytes = freeBytes
         let isRecording = state.isActiveCapture || coordinator.captureEngine.recorder.isCaptureActive
         freeSpaceSummary = "可用存储 \(CaptureStoragePolicy.formatStorage(freeBytes))"
         guard isRecording else {
             storageLevel = storagePolicy.level(for: freeBytes, isRecording: false)
+            recomputePreCaptureChecklist()
             return
         }
         let evaluation = storagePolicy.evaluateInRecording(
@@ -1594,6 +1761,7 @@ final class RecordViewModel: ObservableObject {
     func evaluateThermalProtection(for newThermalState: CaptureThermalState) {
         thermalState = newThermalState
         thermalSummary = newThermalState.displayLabel
+        recomputePreCaptureChecklist()
         let recorder = coordinator.captureEngine.recorder
         let isCaptureActive = state.isActiveCapture || recorder.isCaptureActive
         let currentFPS = recorder.activeVideoProfile?.actualFPS ?? CaptureVideoTargetProfile.badmintonDefault1080p60.preferredFPS
@@ -1920,6 +2088,15 @@ final class RecordViewModel: ObservableObject {
                 self?.updateBatterySummary()
             }
         }
+        batteryStateToken = NotificationCenter.default.addObserver(
+            forName: UIDevice.batteryStateDidChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.updateBatterySummary()
+            }
+        }
         updateThermalSummary()
         thermalToken = NotificationCenter.default.addObserver(
             forName: ProcessInfo.thermalStateDidChangeNotification,
@@ -1950,12 +2127,15 @@ final class RecordViewModel: ObservableObject {
     }
 
     private func updateBatterySummary() {
-        let batteryLevel = UIDevice.current.batteryLevel
-        if batteryLevel < 0 {
-            batterySummary = "电量 --"
+        let snapshot = batterySnapshotProvider()
+        batteryPercentage = snapshot.percentage
+        isBatteryCharging = snapshot.isCharging
+        if let percentage = snapshot.percentage {
+            batterySummary = snapshot.isCharging ? "电量 \(percentage)% · 充电中" : "电量 \(percentage)%"
         } else {
-            batterySummary = "电量 \(Int((batteryLevel * 100).rounded()))%"
+            batterySummary = "电量 --"
         }
+        recomputePreCaptureChecklist()
     }
 
     private func updateThermalSummary() {
@@ -1964,9 +2144,11 @@ final class RecordViewModel: ObservableObject {
 
     private func refreshFreeSpaceSummary(isRecording: Bool? = nil) {
         let freeBytes = coordinator.currentAvailableStorageBytes()
+        availableStorageBytes = freeBytes
         let activeCapture = isRecording ?? (state.isActiveCapture || coordinator.captureEngine.recorder.isCaptureActive)
         storageLevel = storagePolicy.level(for: freeBytes, isRecording: activeCapture)
         freeSpaceSummary = "可用存储 \(CaptureStoragePolicy.formatStorage(freeBytes))"
+        recomputePreCaptureChecklist()
     }
 
     private func refreshDerivedSummaries() {
@@ -2047,7 +2229,11 @@ struct RecordView: View {
             RecordOverlayInterface(
                 aiTools: viewModel.aiTools,
                 overlay: viewModel.perceptionOverlay,
-                overlayOrientation: viewModel.previewOverlayOrientation
+                overlayOrientation: viewModel.previewOverlayOrientation,
+                showsFramingGuide: viewModel.shouldShowFramingGuideOverlay,
+                framingPreferences: viewModel.framingGuidePreferences,
+                controlRotationDegrees: viewModel.controlRotationDegrees,
+                isLandscapeCapture: viewModel.isLandscapeCapture
             )
             RecordMainLayout(
                 viewModel: viewModel,
@@ -2085,6 +2271,17 @@ struct RecordView: View {
             batteryLabel: viewModel.batterySummary,
             storageLabel: viewModel.freeSpaceSummary,
             thermalLabel: viewModel.thermalSummary,
+            framingPreferences: viewModel.framingGuidePreferences,
+            checklistState: viewModel.preCaptureChecklistState,
+            exposureLocked: viewModel.exposureLocked,
+            whiteBalanceLocked: viewModel.whiteBalanceLocked,
+            isCameraControlsEnabled: viewModel.canAdjustCameraParameters,
+            onSetGuideVisible: viewModel.setFramingGuideVisible,
+            onSelectCourtMode: viewModel.setFramingCourtLineMode,
+            onSelectPerspective: viewModel.setFramingMountPerspective,
+            onSetShowsSafeZone: viewModel.setFramingShowsSafeZone,
+            onSetExposureLocked: viewModel.setExposureLocked,
+            onSetWhiteBalanceLocked: viewModel.setWhiteBalanceLocked,
             openSettings: viewModel.canOpenSettingsFromSheet ? { viewModel.openSystemSettings() } : nil,
             retry: { viewModel.retryPreparation() }
         )
@@ -2114,9 +2311,22 @@ private struct RecordOverlayInterface: View {
     let aiTools: RecordAIToolState
     let overlay: PerceptionOverlayState
     let overlayOrientation: PerceptionImageOrientation
+    let showsFramingGuide: Bool
+    let framingPreferences: CaptureFramingGuidePreferences
+    let controlRotationDegrees: Double
+    let isLandscapeCapture: Bool
 
     var body: some View {
         ZStack {
+            if showsFramingGuide {
+                RecordFramingGuideOverlay(
+                    preferences: framingPreferences,
+                    overlayOrientation: overlayOrientation,
+                    controlRotationDegrees: controlRotationDegrees,
+                    isLandscapeCapture: isLandscapeCapture,
+                    hasManualCalibration: aiTools.courtCalibrationEnabled
+                )
+            }
             if aiTools.courtCalibrationEnabled, let calibration = overlay.calibration {
                 CourtCalibrationOverlay(
                     calibration: calibration,
@@ -2168,6 +2378,18 @@ private struct RecordMainLayout: View {
             if let bannerMessage = viewModel.bannerMessage {
                 RecordBanner(message: bannerMessage)
                     .padding(.top, 12)
+            }
+            if viewModel.shouldShowPreCaptureChecklist {
+                RecordPreCaptureChecklistView(
+                    checklist: viewModel.preCaptureChecklistState,
+                    preferences: viewModel.framingGuidePreferences,
+                    onToggleExpanded: viewModel.togglePreCaptureChecklistExpanded,
+                    onToggleGuideVisible: viewModel.toggleFramingGuideVisible,
+                    onSelectCourtMode: viewModel.setFramingCourtLineMode,
+                    onSelectPerspective: viewModel.setFramingMountPerspective,
+                    onOpenManualCalibration: viewModel.toggleCourtCalibration
+                )
+                .padding(.top, Space.xs)
             }
             Spacer(minLength: Space.xs)
             if viewModel.shouldShowScoreOverlay {
@@ -2983,14 +3205,40 @@ private struct RecordSettingsSheet: View {
     let batteryLabel: String
     let storageLabel: String
     let thermalLabel: String
+    let framingPreferences: CaptureFramingGuidePreferences
+    let checklistState: CapturePreCaptureChecklistState
+    let exposureLocked: Bool
+    let whiteBalanceLocked: Bool
+    let isCameraControlsEnabled: Bool
+    let onSetGuideVisible: (Bool) -> Void
+    let onSelectCourtMode: (CaptureCourtLineMode) -> Void
+    let onSelectPerspective: (CaptureCameraMountPerspective) -> Void
+    let onSetShowsSafeZone: (Bool) -> Void
+    let onSetExposureLocked: (Bool) -> Void
+    let onSetWhiteBalanceLocked: (Bool) -> Void
     let openSettings: (() -> Void)?
     let retry: () -> Void
 
     var body: some View {
         NavigationStack {
             List {
+                RecordFramingGuideSettingsSection(
+                    preferences: framingPreferences,
+                    checklist: checklistState,
+                    exposureLocked: exposureLocked,
+                    whiteBalanceLocked: whiteBalanceLocked,
+                    isCameraControlsEnabled: isCameraControlsEnabled,
+                    onSetGuideVisible: onSetGuideVisible,
+                    onSelectCourtMode: onSelectCourtMode,
+                    onSelectPerspective: onSelectPerspective,
+                    onSetShowsSafeZone: onSetShowsSafeZone,
+                    onSetExposureLocked: onSetExposureLocked,
+                    onSetWhiteBalanceLocked: onSetWhiteBalanceLocked
+                )
+
                 Section("当前状态") {
                     settingsRow("录像状态", stateLabel)
+                    settingsRow("机位检查", checklistState.compactHeadline)
                     settingsRow("比赛记分", scoreLabel)
                     settingsRow("分辨率", formatLabel)
                     if let videoFallbackLabel {
@@ -3021,7 +3269,7 @@ private struct RecordSettingsSheet: View {
             Text(title)
             Spacer()
             Text(value)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Brand.textSecondary)
                 .multilineTextAlignment(.trailing)
         }
     }
@@ -3129,7 +3377,7 @@ private struct CourtCalibrationOverlay: View {
             )
             if let court = try? CourtCoordinateTransformer(calibration: calibration) {
                 CourtGridShape(court: court, preview: preview)
-                    .stroke(Color.white.opacity(0.72), style: StrokeStyle(lineWidth: 1.4, lineCap: .round))
+                    .stroke(Brand.statusSuccess.opacity(0.88), style: StrokeStyle(lineWidth: 1.8, lineCap: .round))
             }
         }
         .allowsHitTesting(false)
