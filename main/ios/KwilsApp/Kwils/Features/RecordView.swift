@@ -57,7 +57,8 @@ final class LocalMediaRepository {
         motionReport: MotionReport?,
         liveMarkers: [LiveMarker],
         audioStatus: CaptureAudioStatus = .withAudio,
-        scoreline: String? = nil
+        scoreline: String? = nil,
+        isRecovered: Bool = false
     ) async throws -> Recording {
         guard
             FileManager.default.fileExists(atPath: fileURL.path),
@@ -74,7 +75,8 @@ final class LocalMediaRepository {
         let metadata = CaptureRecordingMetadataBuilder.build(
             recordingNumber: nextRecordingNumber,
             audioStatus: audioStatus,
-            markerDescriptions: markerDescriptions
+            markerDescriptions: markerDescriptions,
+            isRecovered: isRecovered
         )
 
         let recordingID = store.addRecording(
@@ -219,6 +221,7 @@ final class CaptureEngine: ObservableObject {
         if recorder.isCaptureActive {
             onInterruptionEvent?(.interrupted(
                 .sessionInterrupted,
+                reason: .unknown,
                 message: "录像页面已离开，正在安全结束当前录像分段。"
             ))
         } else {
@@ -232,11 +235,11 @@ final class CaptureEngine: ObservableObject {
 
     private func handleInterruptionEvent(_ event: CaptureInterruptionEvent) {
         switch event {
-        case .interrupted(_, let message):
-            interruptionMessage = message
+        case .interrupted(_, _, let message):
+            interruptionMessage = recorder.isCaptureActive ? message : nil
         case .enteredBackground:
             interruptionMessage = recorder.isCaptureActive
-                ? "App 进入后台，正在安全结束当前录像分段。"
+                ? CaptureInterruptionReason.backgrounded.userMessage
                 : nil
             if !recorder.isCaptureActive { recorder.suspendPreview() }
         case .interruptionEnded, .enteredForeground:
@@ -244,7 +247,9 @@ final class CaptureEngine: ObservableObject {
             recorder.activatePreview()
             updateVideoOrientation()
         case .mediaServicesReset:
-            interruptionMessage = "系统相机服务已重置，正在重新准备相机。"
+            interruptionMessage = nil
+        case .runtimeError:
+            interruptionMessage = nil
         }
         onInterruptionEvent?(event)
     }
@@ -293,13 +298,20 @@ final class RecordingEngine {
                 in: .userDomainMask,
                 appropriateFor: nil,
                 create: true
-            ),
-            let attributes = try? FileManager.default.attributesOfFileSystem(forPath: supportURL.path),
-            let value = attributes[.systemFreeSize] as? NSNumber
+            )
         else {
             return 0
         }
-        return value.int64Value
+        if let values = try? supportURL.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]),
+           let importantBytes = values.volumeAvailableCapacityForImportantUsage,
+           importantBytes > 0 {
+            return importantBytes
+        }
+        if let attributes = try? FileManager.default.attributesOfFileSystem(forPath: supportURL.path),
+           let value = attributes[.systemFreeSize] as? NSNumber {
+            return max(0, value.int64Value)
+        }
+        return 0
     }
 }
 
@@ -323,6 +335,23 @@ enum RecordActionError: LocalizedError {
     }
 }
 
+struct CaptureSessionRecoverySummary: Equatable, Sendable {
+    let recoveredSessionCount: Int
+    let importedRecordingIDs: [Recording.ID]
+    let unmergeableSessionCount: Int
+    let emptyInterruptedSessionCount: Int
+    let latestImportedDurationSeconds: Int
+
+    var bannerMessage: String? {
+        CaptureStatusBannerBuilder.recoveryBannerMessage(
+            importedCount: importedRecordingIDs.count,
+            latestDurationSeconds: latestImportedDurationSeconds,
+            unmergeableCount: unmergeableSessionCount,
+            emptyCount: emptyInterruptedSessionCount
+        )
+    }
+}
+
 @MainActor
 final class CaptureCoordinator {
     let permissionService: CapturePermissionService
@@ -331,6 +360,8 @@ final class CaptureCoordinator {
     let sessionManager: RecordingSessionManager
     private(set) var analysisPersistenceMessage: String?
     private let preflightService = CapturePreflightService()
+    private let availableStorageBytesProvider: @Sendable () -> Int64
+    private let thermalStateProvider: @Sendable () -> CaptureThermalState
 
     private var repository: LocalMediaRepository?
     private var activeScoreSessionID: UUID?
@@ -342,12 +373,24 @@ final class CaptureCoordinator {
         permissionService: CapturePermissionService,
         captureEngine: CaptureEngine,
         recordingEngine: RecordingEngine,
-        sessionManager: RecordingSessionManager
+        sessionManager: RecordingSessionManager,
+        availableStorageBytesProvider: @escaping @Sendable () -> Int64 = RecordingEngine.availableFreeSpaceBytes,
+        thermalStateProvider: @escaping @Sendable () -> CaptureThermalState = CaptureCoordinator.systemThermalState
     ) {
         self.permissionService = permissionService
         self.captureEngine = captureEngine
         self.recordingEngine = recordingEngine
         self.sessionManager = sessionManager
+        self.availableStorageBytesProvider = availableStorageBytesProvider
+        self.thermalStateProvider = thermalStateProvider
+    }
+
+    func currentAvailableStorageBytes() -> Int64 {
+        max(0, availableStorageBytesProvider())
+    }
+
+    func currentThermalState() -> CaptureThermalState {
+        thermalStateProvider()
     }
 
     func configure(store: AppStore, media: MediaStore) {
@@ -368,10 +411,10 @@ final class CaptureCoordinator {
             cameraAuthorized: recorder.isSimulatedUITest || AVCaptureDevice.authorizationStatus(for: .video) == .authorized,
             microphoneAuthorized: microphoneAuthorized,
             sourceReady: recorder.activeSlotID != nil,
-            availableStorageBytes: RecordingEngine.availableFreeSpaceBytes(),
+            availableStorageBytes: currentAvailableStorageBytes(),
             sessionHealthy: await recorder.isSessionHealthy(),
             hasActiveSession: await sessionManager.hasActiveSession(),
-            thermalState: Self.thermalState,
+            thermalState: currentThermalState(),
             remoteRequired: false,
             remoteReady: true,
             audioInputAvailable: !recorder.audioStatus.isSilent
@@ -412,6 +455,7 @@ final class CaptureCoordinator {
         do {
             try recordingEngine.startRecording(segmentURL: segmentURL, exportURL: exportURL)
         } catch {
+            try? await sessionManager.markInterrupted()
             captureEngine.perceptionCoordinator.cancelSession()
             throw error
         }
@@ -446,6 +490,92 @@ final class CaptureCoordinator {
 
     func recoverInterruptedSessions() async throws -> [RecordingSessionManifest] {
         try await sessionManager.recoverInterruptedSessions()
+    }
+
+    func recoverInterruptedSessionsAndImport() async throws -> (summary: CaptureSessionRecoverySummary, latestRecording: Recording?) {
+        let newlyRecovered = try await sessionManager.recoverInterruptedSessions()
+        let pendingSessions = (try? await sessionManager.pendingPlaybackRecoverySessions()) ?? []
+        let emptyCount = newlyRecovered.filter { $0.localState != .available }.count
+
+        var importedIDs: [Recording.ID] = []
+        var latestRecording: Recording?
+        var latestDurationSeconds = 0
+        var unmergeableCount = 0
+
+        for session in pendingSessions {
+            let primarySegments = session.segments
+                .filter { $0.cameraId == session.primaryCameraId && $0.status == .complete }
+                .sorted { $0.sequence < $1.sequence }
+            let completedSegments = primarySegments.isEmpty
+                ? session.segments.filter { $0.status == .complete }.sorted { $0.sequence < $1.sequence }
+                : primarySegments
+            let segmentURLs = completedSegments.map(\.fileURL)
+            guard !segmentURLs.isEmpty else { continue }
+
+            let exportDestination = await sessionManager.exportURL(for: session.id)
+            guard let mergedURL = await CameraRecorder.mergeSegments(segmentURLs, outputURL: exportDestination) else {
+                unmergeableCount += 1
+                continue
+            }
+
+            let validation = await RecordingSessionManager.defaultSegmentValidator(for: mergedURL)
+            guard validation.isPlayable else {
+                if mergedURL == exportDestination {
+                    try? FileManager.default.removeItem(at: mergedURL)
+                }
+                unmergeableCount += 1
+                continue
+            }
+
+            let resolvedDuration = max(session.duration, validation.duration)
+            let durationSeconds = max(1, Int(resolvedDuration.rounded()))
+            let analysis = await sessionManager.loadAnalysis(sessionID: session.id)
+            let audioStatus: CaptureAudioStatus = session.isSilentRecording
+                ? .silent(session.audioDegradationReason ?? .deviceUnavailable)
+                : .withAudio
+            let liveMarkers = session.highlights.map { LiveMarker(second: $0, kind: "精彩标记", icon: "sparkles") }
+
+            guard let repository else {
+                _ = try? await sessionManager.markRecoveredPlayback(
+                    sessionID: session.id,
+                    playbackURL: mergedURL,
+                    duration: resolvedDuration
+                )
+                continue
+            }
+
+            do {
+                let saved = try await repository.saveRecording(
+                    fileURL: mergedURL,
+                    durationSeconds: durationSeconds,
+                    courtName: session.courtId == nil ? "Kwils Record" : "Arena Court",
+                    motionReport: nil,
+                    liveMarkers: liveMarkers,
+                    audioStatus: audioStatus,
+                    scoreline: analysis?.summary.scoreline,
+                    isRecovered: true
+                )
+                _ = try await sessionManager.markRecoveredPlayback(
+                    sessionID: session.id,
+                    playbackURL: mergedURL,
+                    duration: resolvedDuration
+                )
+                importedIDs.append(saved.id)
+                latestRecording = saved
+                latestDurationSeconds = durationSeconds
+            } catch {
+                unmergeableCount += 1
+            }
+        }
+
+        let summary = CaptureSessionRecoverySummary(
+            recoveredSessionCount: max(newlyRecovered.count, importedIDs.count + unmergeableCount + emptyCount),
+            importedRecordingIDs: importedIDs,
+            unmergeableSessionCount: unmergeableCount,
+            emptyInterruptedSessionCount: emptyCount,
+            latestImportedDurationSeconds: latestDurationSeconds
+        )
+        return (summary, latestRecording)
     }
 
     func segmentFinished(at url: URL, succeeded: Bool, duration: TimeInterval) async {
@@ -590,14 +720,8 @@ final class CaptureCoordinator {
         return CaptureSaveResult(recording: recording, session: session)
     }
 
-    private static var thermalState: CaptureThermalState {
-        switch ProcessInfo.processInfo.thermalState {
-        case .nominal: .nominal
-        case .fair: .fair
-        case .serious: .serious
-        case .critical: .critical
-        @unknown default: .fair
-        }
+    static func systemThermalState() -> CaptureThermalState {
+        CaptureThermalState(processInfoState: ProcessInfo.processInfo.thermalState)
     }
 }
 
@@ -618,7 +742,10 @@ final class RecordViewModel: ObservableObject {
     @Published private(set) var batterySummary = "电量 --"
     @Published private(set) var deviceCountSummary = "0 镜头"
     @Published private(set) var freeSpaceSummary = "可用存储 --"
+    @Published private(set) var storageLevel: CaptureStorageLevel = .healthy
     @Published private(set) var thermalSummary = "温度检测中"
+    @Published private(set) var thermalState: CaptureThermalState = .nominal
+    @Published private(set) var activeAutoStopReason: CaptureAutoStopReason?
     @Published private(set) var orientationSummary = "竖屏"
     @Published private(set) var controlRotationDegrees: Double = 0
     @Published private(set) var previewOverlayOrientation: PerceptionImageOrientation = .up
@@ -679,6 +806,14 @@ final class RecordViewModel: ObservableObject {
     private var thermalToken: NSObjectProtocol?
     private var snapshotResetTask: Task<Void, Never>?
     private let featureFlags: FeatureFlagConfiguration
+    private let storagePolicy: CaptureStoragePolicy
+    private let thermalPolicy: CaptureThermalProtectionPolicy
+    private let thermalStateProvider: @Sendable () -> CaptureThermalState
+    private var recoveryMachine = CaptureInterruptionRecoveryMachine()
+    private var hasWarnedThermalSeriousInSession = false
+    private var autoStopTriggeredInSession = false
+    private var isThermalStepDownInFlight = false
+    private var lastCheckedStorageSecond = -1
     private let captureContext: CaptureContext?
     private let captureAccessToken: CaptureAccessToken?
     private let validateCaptureAccess: CaptureAccessValidator?
@@ -694,8 +829,15 @@ final class RecordViewModel: ObservableObject {
         onSessionSaved: @escaping (CaptureSessionReference) -> Void = { _ in },
         recorder: CameraRecorder? = nil,
         sessionManager: RecordingSessionManager? = nil,
-        scoreViewModel: RecordScoreViewModel? = nil
+        scoreViewModel: RecordScoreViewModel? = nil,
+        storagePolicy: CaptureStoragePolicy = .default,
+        thermalPolicy: CaptureThermalProtectionPolicy = .default,
+        availableStorageBytesProvider: @escaping @Sendable () -> Int64 = RecordingEngine.availableFreeSpaceBytes,
+        thermalStateProvider: @escaping @Sendable () -> CaptureThermalState = CaptureCoordinator.systemThermalState
     ) {
+        self.storagePolicy = storagePolicy
+        self.thermalPolicy = thermalPolicy
+        self.thermalStateProvider = thermalStateProvider
         self.captureContext = captureContext
         self.captureAccessToken = captureAccessToken
         self.validateCaptureAccess = validateCaptureAccess
@@ -725,7 +867,9 @@ final class RecordViewModel: ObservableObject {
             permissionService: CapturePermissionService(),
             captureEngine: captureEngine,
             recordingEngine: RecordingEngine(recorder: resolvedRecorder),
-            sessionManager: sessionManager ?? RecordingSessionManager()
+            sessionManager: sessionManager ?? RecordingSessionManager(),
+            availableStorageBytesProvider: availableStorageBytesProvider,
+            thermalStateProvider: thermalStateProvider
         )
         coordinator = resolvedCoordinator
         let resolvedScoreViewModel = scoreViewModel ?? RecordScoreViewModel()
@@ -772,6 +916,9 @@ final class RecordViewModel: ObservableObject {
                 await self?.handleRecordingFinished(url)
             }
         }
+        coordinator.captureEngine.recorder.onAutoStopDetected = { [weak self] reason in
+            self?.handleHardwareAutoStop(reason)
+        }
         coordinator.captureEngine.onInterruptionEvent = { [weak self] event in
             self?.handleInterruption(event)
         }
@@ -779,9 +926,13 @@ final class RecordViewModel: ObservableObject {
         refreshDerivedSummaries()
         Task { @MainActor [weak self] in
             guard let self else { return }
-            let recovered = (try? await self.coordinator.recoverInterruptedSessions()) ?? []
-            if !recovered.isEmpty {
-                self.presentBanner("已恢复 \(recovered.count) 个异常中断的录像会话，成功分段仍保留在本地。")
+            if let recovery = try? await self.coordinator.recoverInterruptedSessionsAndImport() {
+                if let recoveredRecording = recovery.latestRecording {
+                    self.latestRecording = recoveredRecording
+                }
+                if let recoveryBanner = recovery.summary.bannerMessage {
+                    self.presentBanner(recoveryBanner, autoDismiss: false)
+                }
             }
             self.coordinator.prepareCapture()
             if self.captureContext?.source == .arena {
@@ -818,12 +969,18 @@ final class RecordViewModel: ObservableObject {
             guard let self else { return }
             self.scoreViewModel.abandonRecordingSession()
             await self.coordinator.abandonActiveSession()
+            self.recoveryMachine.resetForNewSession()
+            self.activeAutoStopReason = nil
+            self.autoStopTriggeredInSession = false
+            self.hasWarnedThermalSeriousInSession = false
+            self.lastCheckedStorageSecond = -1
             self.showOpenSettingsAction = false
             self.lastAnnouncedDegradationNotice = nil
             self.bannerMessage = nil
             self.transition(to: .preparing)
             self.coordinator.retryPreparation()
             self.refreshFreeSpaceSummary()
+            self.updateThermalSummary()
         }
     }
 
@@ -845,17 +1002,42 @@ final class RecordViewModel: ObservableObject {
                         _ = try await validateCaptureAccess(context, self.captureAccessToken)
                     }
                     let result = try await self.coordinator.startRecording(context: self.captureContext)
+                    self.recoveryMachine.resetForNewSession()
+                    self.activeAutoStopReason = nil
+                    self.autoStopTriggeredInSession = false
+                    self.hasWarnedThermalSeriousInSession = false
+                    self.lastCheckedStorageSecond = 0
+                    self.refreshFreeSpaceSummary(isRecording: true)
                     self.scoreViewModel.bindRecordingSession(sessionID: result.session.id)
                     if let context = self.captureContext {
                         self.onSessionStarted(result.session.id, context)
                     }
                     if let startBanner = result.preflight.startBannerMessage(audioStatus: self.audioStatus) {
-                        self.presentBanner(startBanner)
+                        self.presentBanner(
+                            startBanner,
+                            autoDismiss: !result.preflight.warnings.contains(.thermalPressure) && result.preflight.lowStorageBytes == nil
+                        )
                     }
+                    self.evaluateThermalProtection(for: self.thermalStateProvider())
+                } catch let captureError as CaptureError {
+                    self.scoreViewModel.abandonRecordingSession()
+                    await self.coordinator.abandonActiveSession()
+                    if captureError == .permissionDenied {
+                        self.showOpenSettingsAction = true
+                    }
+                    self.refreshFreeSpaceSummary()
+                    let detailedMessage: String
+                    if captureError == .storageLow {
+                        let freeBytes = self.coordinator.currentAvailableStorageBytes()
+                        detailedMessage = "本地可用存储不足（当前约剩 \(CaptureStoragePolicy.formatStorage(freeBytes))），请至少保留 500MB 可用空间。"
+                    } else {
+                        detailedMessage = captureError.localizedDescription
+                    }
+                    self.fail(captureError, message: detailedMessage)
                 } catch {
                     self.scoreViewModel.abandonRecordingSession()
                     await self.coordinator.abandonActiveSession()
-                    self.fail(error.localizedDescription)
+                    self.fail(.unknown(error.localizedDescription), message: error.localizedDescription)
                 }
             }
         case .recording, .paused:
@@ -890,12 +1072,31 @@ final class RecordViewModel: ObservableObject {
                 }
             }
         case .paused:
+            let currentThermal = thermalStateProvider()
+            if currentThermal == .critical {
+                triggerProtectionSafeStop(
+                    reason: .thermalCritical,
+                    error: .thermalWarning,
+                    message: "设备温度过高，正在安全停止并保存当前录像。"
+                )
+                return
+            }
+            let freeBytes = coordinator.currentAvailableStorageBytes()
+            if storagePolicy.level(for: freeBytes, isRecording: true) == .critical {
+                triggerProtectionSafeStop(
+                    reason: .storageLow,
+                    error: .storageLow,
+                    message: "可用存储仅剩 \(CaptureStoragePolicy.formatStorage(freeBytes))，正在安全停止并保存当前录像。"
+                )
+                return
+            }
             transition(to: .preparing)
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 do {
                     try await self.coordinator.resumeRecording()
                     self.scoreViewModel.resumeRecordingSession()
+                    self.evaluateThermalProtection(for: self.thermalStateProvider())
                 } catch {
                     self.fail(error.localizedDescription)
                 }
@@ -1136,7 +1337,14 @@ final class RecordViewModel: ObservableObject {
         recorder.$elapsedSeconds
             .receive(on: RunLoop.main)
             .sink { [weak self] seconds in
-                self?.elapsedSeconds = seconds
+                guard let self else { return }
+                self.elapsedSeconds = seconds
+                if self.state == .recording,
+                   self.storagePolicy.shouldSampleStorage(elapsedSeconds: seconds),
+                   seconds != self.lastCheckedStorageSecond {
+                    self.lastCheckedStorageSecond = seconds
+                    self.checkStorageProtectionDuringRecording()
+                }
             }
             .store(in: &cancellables)
 
@@ -1262,8 +1470,10 @@ final class RecordViewModel: ObservableObject {
             if case .saved = state {
                 return
             }
+            recoveryMachine.noteCameraReady()
             transition(to: .ready)
             announceDegradationNoticeIfNeeded()
+            evaluateThermalProtection(for: thermalStateProvider())
         case .recording:
             if state != .interrupted { transition(to: .recording) }
         case .paused:
@@ -1282,7 +1492,13 @@ final class RecordViewModel: ObservableObject {
 
     private func handleRecordingFinished(_ url: URL) async {
         let wasInterrupted = state == .interrupted
+        let stopReason = activeAutoStopReason
         let duration = elapsedSeconds
+        let progressLabel = CaptureStatusBannerBuilder.progressCheckpointLabel(
+            elapsedSeconds: duration,
+            gameTitle: scoreViewModel.presentation.gameTitle,
+            hasActiveScore: scoreViewModel.hasActiveMatchProgress
+        )
         let motionReport = coordinator.captureEngine.recorder.lastMotionReport
         let liveMarkers = coordinator.captureEngine.recorder.liveMarkers
         let finalizedScore = scoreViewModel.finalizeRecordingSession()
@@ -1299,6 +1515,8 @@ final class RecordViewModel: ObservableObject {
                 scoreline: finalizedScore.scoreline
             )
             awaitingSave = false
+            autoStopTriggeredInSession = false
+            activeAutoStopReason = nil
             latestRecording = result.recording
             if let captureContext {
                 onSessionSaved(CaptureSessionReference(
@@ -1308,51 +1526,282 @@ final class RecordViewModel: ObservableObject {
                 ))
             }
             transition(to: wasInterrupted ? .interrupted : .saved)
-            refreshFreeSpaceSummary()
-            presentBanner(CaptureStatusBannerBuilder.savedMessage(
-                wasInterrupted: wasInterrupted,
-                isSilent: result.session.isSilentRecording,
-                analysisPersistenceMessage: coordinator.analysisPersistenceMessage
-            ))
+            refreshFreeSpaceSummary(isRecording: false)
+            if wasInterrupted || stopReason != nil {
+                let savedNotice = CaptureStatusBannerBuilder.autoStoppedSavedMessage(
+                    reason: stopReason ?? .interruption,
+                    progressLabel: progressLabel,
+                    isSilent: result.session.isSilentRecording,
+                    analysisPersistenceMessage: coordinator.analysisPersistenceMessage
+                )
+                presentBanner(savedNotice, autoDismiss: false)
+                let postSaveDecision = recoveryMachine.handleAutoStopSaveCompleted(
+                    thermalState: thermalStateProvider(),
+                    availableStorageBytes: coordinator.currentAvailableStorageBytes()
+                )
+                executeRecoveryDecision(postSaveDecision, preserveExistingBanner: true)
+            } else {
+                presentBanner(CaptureStatusBannerBuilder.savedMessage(
+                    wasInterrupted: false,
+                    isSilent: result.session.isSilentRecording,
+                    analysisPersistenceMessage: coordinator.analysisPersistenceMessage
+                ))
+                evaluateThermalProtection(for: thermalStateProvider())
+            }
         } catch {
             awaitingSave = false
+            autoStopTriggeredInSession = false
+            activeAutoStopReason = nil
+            recoveryMachine.handleAutoStopSaveFailed()
             fail(error.localizedDescription)
         }
     }
 
     private func fail(_ message: String) {
-        awaitingSave = false
-        transition(to: .failed(.unknown(message)))
-        presentBanner(message)
+        fail(.unknown(message), message: message)
     }
 
-    private func handleInterruption(_ event: CaptureInterruptionEvent) {
-        switch event {
-        case .interrupted(let error, let message):
-            safelyEndInterruptedCapture(error: error, message: message)
-        case .enteredBackground where state.isActiveCapture:
-            safelyEndInterruptedCapture(error: .sessionInterrupted, message: "App 进入后台，正在安全结束当前录像分段。")
-        case .mediaServicesReset where state.isActiveCapture:
-            safelyEndInterruptedCapture(error: .configurationFailed, message: "系统相机服务已重置，正在安全结束当前录像分段。")
-        case .mediaServicesReset:
-            transition(to: .preparing)
-            coordinator.retryPreparation()
-        case .interruptionEnded where state == .interrupted && !awaitingSave:
-            transition(to: .preparing)
-            coordinator.retryPreparation()
-        default:
+    private func fail(_ error: CaptureError, message: String) {
+        awaitingSave = false
+        autoStopTriggeredInSession = false
+        transition(to: .failed(error))
+        presentBanner(message, autoDismiss: false)
+    }
+
+    func checkStorageProtectionDuringRecording() {
+        let freeBytes = coordinator.currentAvailableStorageBytes()
+        let isRecording = state.isActiveCapture || coordinator.captureEngine.recorder.isCaptureActive
+        freeSpaceSummary = "可用存储 \(CaptureStoragePolicy.formatStorage(freeBytes))"
+        guard isRecording else {
+            storageLevel = storagePolicy.level(for: freeBytes, isRecording: false)
+            return
+        }
+        let evaluation = storagePolicy.evaluateInRecording(
+            availableBytes: freeBytes,
+            previousLevel: storageLevel
+        )
+        storageLevel = evaluation.level
+        switch evaluation.action {
+        case .none:
             break
+        case .warn(_, let message):
+            presentBanner(message, autoDismiss: false)
+        case .safeStop(_, let message):
+            triggerProtectionSafeStop(reason: .storageLow, error: .storageLow, message: message)
         }
     }
 
-    private func safelyEndInterruptedCapture(error: CaptureError, message: String) {
-        guard state.isActiveCapture || state == .preparing else {
+    func evaluateThermalProtection(for newThermalState: CaptureThermalState) {
+        thermalState = newThermalState
+        thermalSummary = newThermalState.displayLabel
+        let recorder = coordinator.captureEngine.recorder
+        let isCaptureActive = state.isActiveCapture || recorder.isCaptureActive
+        let currentFPS = recorder.activeVideoProfile?.actualFPS ?? CaptureVideoTargetProfile.badmintonDefault1080p60.preferredFPS
+        let preferredFPS = recorder.activeVideoProfile?.targetFPS ?? CaptureVideoTargetProfile.badmintonDefault1080p60.preferredFPS
+
+        let action = thermalPolicy.evaluate(
+            thermalState: newThermalState,
+            isCaptureActive: isCaptureActive,
+            currentActualFPS: currentFPS,
+            preferredFPS: preferredFPS,
+            isThermalDegraded: recorder.isThermalFrameRateThrottled,
+            hasWarnedSeriousInSession: hasWarnedThermalSeriousInSession
+        )
+
+        switch action {
+        case .none:
+            break
+        case .safeStop(let message):
+            triggerProtectionSafeStop(reason: .thermalCritical, error: .thermalWarning, message: message)
+        case .degradeFrameRate(let targetFPS, let message):
+            guard !isThermalStepDownInFlight else { return }
+            isThermalStepDownInFlight = true
+            recorder.applyThermalFrameRateLimit(targetFPS) { [weak self] applied in
+                guard let self else { return }
+                self.isThermalStepDownInFlight = false
+                if applied {
+                    self.hasWarnedThermalSeriousInSession = true
+                    self.presentBanner(message, autoDismiss: !isCaptureActive)
+                } else if isCaptureActive, !self.hasWarnedThermalSeriousInSession {
+                    self.hasWarnedThermalSeriousInSession = true
+                    self.presentBanner("设备温度偏高，当前镜头格式无法在录中降帧，请注意散热。", autoDismiss: false)
+                }
+            }
+        case .notifySeriousWithoutFPSChange(let message):
+            hasWarnedThermalSeriousInSession = true
+            presentBanner(message, autoDismiss: false)
+        case .restoreFrameRate(_, let message):
+            recorder.restoreThermalFrameRateIfNeeded { [weak self] restored in
+                guard let self, restored else { return }
+                self.presentBanner(message)
+            }
+        }
+    }
+
+    private func handleHardwareAutoStop(_ reason: CaptureAutoStopReason) {
+        guard !autoStopTriggeredInSession else { return }
+        autoStopTriggeredInSession = true
+        activeAutoStopReason = reason
+        recoveryMachine.noteProtectionAutoStop(reason)
+        if state.isActiveCapture {
+            transition(to: .interrupted)
+            awaitingSave = true
+        }
+        let message: String
+        switch reason {
+        case .storageFull:
+            message = "存储空间已满，正在安全保存已完成录像。"
+        case .storageLow:
+            message = "可用存储不足，正在安全保存当前录像。"
+        case .thermalCritical:
+            message = "设备温度过高，正在安全保存当前录像。"
+        case .mediaServicesReset:
+            message = CaptureInterruptionReason.mediaServicesReset.userMessage
+        case .interruption:
+            message = CaptureInterruptionReason.unknown.userMessage
+        }
+        presentBanner(message, autoDismiss: false)
+        Task { @MainActor [weak self] in
+            await self?.coordinator.noteInterruption()
+        }
+    }
+
+    private func triggerProtectionSafeStop(
+        reason: CaptureAutoStopReason,
+        error: CaptureError,
+        message: String
+    ) {
+        guard !autoStopTriggeredInSession else { return }
+        guard state.isActiveCapture || coordinator.captureEngine.recorder.isCaptureActive else { return }
+        autoStopTriggeredInSession = true
+        activeAutoStopReason = reason
+        recoveryMachine.noteProtectionAutoStop(reason)
+        safelyEndInterruptedCapture(error: error, stopReason: reason, message: message)
+    }
+
+    func handleInterruption(_ event: CaptureInterruptionEvent) {
+        let recorderActive = coordinator.captureEngine.recorder.isCaptureActive
+        switch event {
+        case .interrupted(_, let reason, _):
+            let decision = recoveryMachine.handleInterruptionBegan(
+                reason: reason,
+                isCaptureActive: recorderActive,
+                currentState: state
+            )
+            executeRecoveryDecision(decision, preserveExistingBanner: false)
+        case .enteredBackground:
+            let decision = recoveryMachine.handleInterruptionBegan(
+                reason: .backgrounded,
+                isCaptureActive: recorderActive,
+                currentState: state
+            )
+            executeRecoveryDecision(decision, preserveExistingBanner: false)
+        case .runtimeError(let message):
+            let decision = recoveryMachine.handleRuntimeError(
+                message: message,
+                isMediaServicesReset: false,
+                isCaptureActive: recorderActive,
+                currentState: state
+            )
+            executeRecoveryDecision(decision, preserveExistingBanner: false)
+        case .mediaServicesReset:
+            let decision = recoveryMachine.handleRuntimeError(
+                message: "",
+                isMediaServicesReset: true,
+                isCaptureActive: recorderActive,
+                currentState: state
+            )
+            executeRecoveryDecision(decision, preserveExistingBanner: false)
+        case .interruptionEnded:
+            refreshFreeSpaceSummary(isRecording: false)
+            let currentThermal = thermalStateProvider()
+            thermalState = currentThermal
+            thermalSummary = currentThermal.displayLabel
+            let decision = recoveryMachine.handleRecoverySignal(
+                isForegroundReturn: false,
+                currentState: state,
+                awaitingSave: awaitingSave,
+                thermalState: currentThermal,
+                availableStorageBytes: coordinator.currentAvailableStorageBytes()
+            )
+            executeRecoveryDecision(decision, preserveExistingBanner: false)
+        case .enteredForeground:
+            refreshFreeSpaceSummary(isRecording: false)
+            let currentThermal = thermalStateProvider()
+            thermalState = currentThermal
+            thermalSummary = currentThermal.displayLabel
+            let decision = recoveryMachine.handleRecoverySignal(
+                isForegroundReturn: true,
+                currentState: state,
+                awaitingSave: awaitingSave,
+                thermalState: currentThermal,
+                availableStorageBytes: coordinator.currentAvailableStorageBytes()
+            )
+            executeRecoveryDecision(decision, preserveExistingBanner: false)
+        }
+    }
+
+    private func executeRecoveryDecision(
+        _ decision: CaptureRecoveryDecision,
+        preserveExistingBanner: Bool
+    ) {
+        switch decision {
+        case .ignore, .deferRecoveryUntilSaveCompletes:
+            break
+        case .updateBannerOnly(let message):
+            if !preserveExistingBanner {
+                presentBanner(message, autoDismiss: false)
+            }
+        case .endActiveCapture(let error, let stopReason, let message):
+            guard !autoStopTriggeredInSession else { return }
+            autoStopTriggeredInSession = true
+            activeAutoStopReason = stopReason
+            safelyEndInterruptedCapture(error: error, stopReason: stopReason, message: message)
+        case .restartPreviewSession(let notice):
+            if !preserveExistingBanner, let notice {
+                presentBanner(notice)
+            }
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.coordinator.captureEngine.activatePreview()
+                let healthy = await self.coordinator.captureEngine.recorder.isSessionHealthy()
+                if healthy, self.coordinator.captureEngine.recorder.state == .ready, !self.awaitingSave {
+                    self.recoveryMachine.noteCameraReady()
+                    if self.state == .interrupted {
+                        self.transition(to: .ready)
+                    }
+                    self.evaluateThermalProtection(for: self.thermalStateProvider())
+                } else if !self.awaitingSave, self.state == .interrupted {
+                    self.transition(to: .preparing)
+                    self.coordinator.retryPreparation()
+                }
+            }
+        case .reconfigureCamera(let notice):
+            if !preserveExistingBanner, let notice {
+                presentBanner(notice)
+            }
+            if !awaitingSave {
+                transition(to: .preparing)
+                coordinator.retryPreparation()
+            }
+        case .showUnrecoverableFailure(let error, let message):
+            fail(error, message: message)
+        }
+    }
+
+    private func safelyEndInterruptedCapture(
+        error: CaptureError,
+        stopReason: CaptureAutoStopReason,
+        message: String
+    ) {
+        guard state.isActiveCapture || coordinator.captureEngine.recorder.isCaptureActive else {
             presentBanner(message)
             return
         }
+        activeAutoStopReason = stopReason
         transition(to: .interrupted)
         awaitingSave = true
-        presentBanner(message)
+        presentBanner(message, autoDismiss: false)
         Task { @MainActor [weak self] in
             guard let self else { return }
             await self.coordinator.noteInterruption()
@@ -1360,6 +1809,8 @@ final class RecordViewModel: ObservableObject {
                 try await self.finishInterruptedRecorder(error: error)
             } catch {
                 self.awaitingSave = false
+                self.autoStopTriggeredInSession = false
+                self.recoveryMachine.handleAutoStopSaveFailed()
                 self.transition(to: .failed(.unknown(error.localizedDescription)))
             }
         }
@@ -1445,9 +1896,10 @@ final class RecordViewModel: ObservableObject {
         }
     }
 
-    private func presentBanner(_ message: String) {
+    private func presentBanner(_ message: String, autoDismiss: Bool = true) {
         bannerMessage = message
         snapshotResetTask?.cancel()
+        guard autoDismiss else { return }
         snapshotResetTask = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 2_000_000_000)
             guard !Task.isCancelled else { return }
@@ -1507,19 +1959,14 @@ final class RecordViewModel: ObservableObject {
     }
 
     private func updateThermalSummary() {
-        thermalSummary = switch ProcessInfo.processInfo.thermalState {
-        case .nominal: "温度正常"
-        case .fair: "温度尚可"
-        case .serious: "温度偏高"
-        case .critical: "温度过高"
-        @unknown default: "温度未知"
-        }
+        evaluateThermalProtection(for: thermalStateProvider())
     }
 
-    private func refreshFreeSpaceSummary() {
-        let freeBytes = RecordingEngine.availableFreeSpaceBytes()
-        let gb = Double(freeBytes) / 1_073_741_824
-        freeSpaceSummary = String(format: "可用存储 %.1fGB", gb)
+    private func refreshFreeSpaceSummary(isRecording: Bool? = nil) {
+        let freeBytes = coordinator.currentAvailableStorageBytes()
+        let activeCapture = isRecording ?? (state.isActiveCapture || coordinator.captureEngine.recorder.isCaptureActive)
+        storageLevel = storagePolicy.level(for: freeBytes, isRecording: activeCapture)
+        freeSpaceSummary = "可用存储 \(CaptureStoragePolicy.formatStorage(freeBytes))"
     }
 
     private func refreshDerivedSummaries() {
@@ -1637,6 +2084,7 @@ struct RecordView: View {
             networkLabel: viewModel.networkSummary,
             batteryLabel: viewModel.batterySummary,
             storageLabel: viewModel.freeSpaceSummary,
+            thermalLabel: viewModel.thermalSummary,
             openSettings: viewModel.canOpenSettingsFromSheet ? { viewModel.openSystemSettings() } : nil,
             retry: { viewModel.retryPreparation() }
         )
@@ -1709,7 +2157,9 @@ private struct RecordMainLayout: View {
                 batteryLabel: viewModel.batterySummary,
                 deviceLabel: viewModel.deviceCountSummary,
                 storageLabel: viewModel.freeSpaceSummary,
+                storageLevel: viewModel.storageLevel,
                 thermalLabel: viewModel.thermalSummary,
+                thermalState: viewModel.thermalState,
                 aiLabel: viewModel.aiStatusSummary,
                 controlRotationDegrees: viewModel.controlRotationDegrees,
                 onExit: onExit,
@@ -1750,7 +2200,9 @@ private struct RecordTopBar: View {
     let batteryLabel: String
     let deviceLabel: String
     let storageLabel: String
+    let storageLevel: CaptureStorageLevel
     let thermalLabel: String
+    let thermalState: CaptureThermalState
     let aiLabel: String
     let controlRotationDegrees: Double
     let onExit: () -> Void
@@ -1804,8 +2256,10 @@ private struct RecordTopBar: View {
                         RecordInfoPill(text: networkLabel)
                         RecordInfoPill(text: batteryLabel)
                         RecordInfoPill(text: deviceLabel)
-                        RecordInfoPill(text: storageLabel)
-                        RecordInfoPill(text: thermalLabel)
+                        storagePill
+                            .accessibilityIdentifier("kwils.capture.storage")
+                        thermalPill
+                            .accessibilityIdentifier("kwils.capture.thermal")
                         RecordInfoPill(text: aiLabel)
                     }
                 }
@@ -1824,6 +2278,30 @@ private struct RecordTopBar: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("kwils.capture.settings")
+        }
+    }
+
+    @ViewBuilder
+    private var storagePill: some View {
+        switch storageLevel {
+        case .healthy:
+            RecordInfoPill(text: storageLabel)
+        case .warning:
+            RecordWarningPill(icon: "internaldrive.fill", text: storageLabel)
+        case .critical:
+            RecordCriticalPill(icon: "internaldrive.fill", text: storageLabel)
+        }
+    }
+
+    @ViewBuilder
+    private var thermalPill: some View {
+        switch thermalState {
+        case .nominal, .fair:
+            RecordInfoPill(text: thermalLabel)
+        case .serious:
+            RecordWarningPill(icon: "thermometer.high", text: thermalLabel)
+        case .critical:
+            RecordCriticalPill(icon: "thermometer.high", text: thermalLabel)
         }
     }
 }
@@ -2339,12 +2817,12 @@ private struct RecordFailureOverlay: View {
                     Image(systemName: "exclamationmark.triangle.fill")
                         .font(.system(size: 30))
                         .foregroundStyle(Brand.danger)
-                    Text("录像当前不可用")
-                        .font(.system(size: 22, weight: .heavy))
-                        .foregroundStyle(.white)
+                    Text(error.alertTitle)
+                        .font(.title2.weight(.heavy))
+                        .foregroundStyle(Brand.onMedia)
                     Text(error.localizedDescription)
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.82))
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(Brand.onMedia.opacity(0.86))
                         .multilineTextAlignment(.center)
                     HStack(spacing: 12) {
                         Button("重新准备", action: viewModel.retryPreparation)
@@ -2354,9 +2832,9 @@ private struct RecordFailureOverlay: View {
                                 .buttonStyle(RecordSecondaryCapsuleButtonStyle())
                         }
                     }
-                    Text(viewModel.freeSpaceSummary)
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.56))
+                    Text("\(viewModel.freeSpaceSummary) · \(viewModel.thermalSummary)")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(Brand.onMedia.opacity(0.72))
                 }
                 .padding(24)
                 .frame(maxWidth: 360)
@@ -2480,6 +2958,20 @@ private struct RecordWarningPill: View {
     }
 }
 
+private struct RecordCriticalPill: View {
+    let icon: String
+    let text: String
+
+    var body: some View {
+        Label(text, systemImage: icon)
+            .font(.caption2.weight(.bold))
+            .foregroundStyle(Brand.onMedia)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(Brand.statusCritical, in: Capsule())
+    }
+}
+
 private struct RecordSettingsSheet: View {
     let stateLabel: String
     let formatLabel: String
@@ -2490,6 +2982,7 @@ private struct RecordSettingsSheet: View {
     let networkLabel: String
     let batteryLabel: String
     let storageLabel: String
+    let thermalLabel: String
     let openSettings: (() -> Void)?
     let retry: () -> Void
 
@@ -2508,6 +3001,7 @@ private struct RecordSettingsSheet: View {
                     settingsRow("网络", networkLabel)
                     settingsRow("电量", batteryLabel)
                     settingsRow("存储", storageLabel)
+                    settingsRow("设备温度", thermalLabel)
                 }
 
                 Section("操作") {
