@@ -9,9 +9,9 @@ final class RecordFramingGuideGeometryTests: XCTestCase {
             .zero,
             CGSize(width: -100, height: 600),
             CGSize(width: 390, height: -20),
-            CGSize(width: .nan, height: 844),
-            CGSize(width: 390, height: .infinity),
-            CGSize(width: -.infinity, height: .nan),
+            CGSize(width: CGFloat.nan, height: CGFloat(844)),
+            CGSize(width: CGFloat(390), height: CGFloat.infinity),
+            CGSize(width: -CGFloat.infinity, height: CGFloat.nan),
         ]
 
         for size in invalidSizes {
@@ -30,8 +30,8 @@ final class RecordFramingGuideGeometryTests: XCTestCase {
         let extremeInsets = CaptureFramingInsets(
             top: 999,
             leading: -50,
-            bottom: .infinity,
-            trailing: .nan
+            bottom: CGFloat.infinity,
+            trailing: CGFloat.nan
         )
 
         let layout = CaptureFramingGuideGeometry.compute(

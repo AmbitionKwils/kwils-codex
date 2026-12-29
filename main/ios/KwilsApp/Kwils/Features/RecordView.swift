@@ -2276,12 +2276,12 @@ struct RecordView: View {
             exposureLocked: viewModel.exposureLocked,
             whiteBalanceLocked: viewModel.whiteBalanceLocked,
             isCameraControlsEnabled: viewModel.canAdjustCameraParameters,
-            onSetGuideVisible: viewModel.setFramingGuideVisible,
-            onSelectCourtMode: viewModel.setFramingCourtLineMode,
-            onSelectPerspective: viewModel.setFramingMountPerspective,
-            onSetShowsSafeZone: viewModel.setFramingShowsSafeZone,
-            onSetExposureLocked: viewModel.setExposureLocked,
-            onSetWhiteBalanceLocked: viewModel.setWhiteBalanceLocked,
+            onSetGuideVisible: { viewModel.setFramingGuideVisible($0) },
+            onSelectCourtMode: { viewModel.setFramingCourtLineMode($0) },
+            onSelectPerspective: { viewModel.setFramingMountPerspective($0) },
+            onSetShowsSafeZone: { viewModel.setFramingShowsSafeZone($0) },
+            onSetExposureLocked: { viewModel.setExposureLocked($0) },
+            onSetWhiteBalanceLocked: { viewModel.setWhiteBalanceLocked($0) },
             openSettings: viewModel.canOpenSettingsFromSheet ? { viewModel.openSystemSettings() } : nil,
             retry: { viewModel.retryPreparation() }
         )
@@ -2383,11 +2383,11 @@ private struct RecordMainLayout: View {
                 RecordPreCaptureChecklistView(
                     checklist: viewModel.preCaptureChecklistState,
                     preferences: viewModel.framingGuidePreferences,
-                    onToggleExpanded: viewModel.togglePreCaptureChecklistExpanded,
-                    onToggleGuideVisible: viewModel.toggleFramingGuideVisible,
-                    onSelectCourtMode: viewModel.setFramingCourtLineMode,
-                    onSelectPerspective: viewModel.setFramingMountPerspective,
-                    onOpenManualCalibration: viewModel.toggleCourtCalibration
+                    onToggleExpanded: { viewModel.togglePreCaptureChecklistExpanded() },
+                    onToggleGuideVisible: { viewModel.toggleFramingGuideVisible() },
+                    onSelectCourtMode: { viewModel.setFramingCourtLineMode($0) },
+                    onSelectPerspective: { viewModel.setFramingMountPerspective($0) },
+                    onOpenManualCalibration: { viewModel.toggleCourtCalibration() }
                 )
                 .padding(.top, Space.xs)
             }
