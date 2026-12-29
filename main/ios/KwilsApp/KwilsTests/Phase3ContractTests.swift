@@ -607,6 +607,199 @@ final class Phase3ContractTests: XCTestCase {
         XCTAssertNil(flow.currentUser)
     }
 
+    func testArenaDemoPolicyRequiresDebugAndExplicitSwitch() {
+        XCTAssertFalse(
+            ArenaDemoPolicy.isDemoDataEnabled(
+                isDebugBuild: false,
+                environment: [
+                    ArenaDemoPolicy.previewEnvironmentKey: "1",
+                    ArenaDemoPolicy.demoEnvironmentKey: "1"
+                ]
+            )
+        )
+        XCTAssertFalse(ArenaDemoPolicy.isDemoDataEnabled(isDebugBuild: true, environment: [:]))
+        XCTAssertFalse(
+            ArenaDemoPolicy.isDemoDataEnabled(
+                isDebugBuild: true,
+                environment: [ArenaDemoPolicy.demoEnvironmentKey: "0"]
+            )
+        )
+        XCTAssertTrue(
+            ArenaDemoPolicy.isDemoDataEnabled(
+                isDebugBuild: true,
+                environment: [ArenaDemoPolicy.demoEnvironmentKey: "1"]
+            )
+        )
+        XCTAssertTrue(
+            ArenaDemoPolicy.isDemoDataEnabled(
+                isDebugBuild: true,
+                environment: [ArenaDemoPolicy.previewEnvironmentKey: "1"]
+            )
+        )
+    }
+
+    func testArenaDemoPolicyBlocksCaptureWithoutRealBackendUnlessDemo() {
+        XCTAssertFalse(ArenaDemoPolicy.hasRealBackend)
+        XCTAssertFalse(
+            ArenaDemoPolicy.isCaptureFlowAllowed(
+                venueCaptureFlagEnabled: true,
+                hasRealBackend: false,
+                isDemoDataEnabled: false
+            )
+        )
+        XCTAssertFalse(
+            ArenaDemoPolicy.isCaptureFlowAllowed(
+                venueCaptureFlagEnabled: false,
+                hasRealBackend: false,
+                isDemoDataEnabled: true
+            )
+        )
+        XCTAssertTrue(
+            ArenaDemoPolicy.isCaptureFlowAllowed(
+                venueCaptureFlagEnabled: true,
+                hasRealBackend: false,
+                isDemoDataEnabled: true
+            )
+        )
+        XCTAssertTrue(
+            ArenaDemoPolicy.isCaptureFlowAllowed(
+                venueCaptureFlagEnabled: true,
+                hasRealBackend: true,
+                isDemoDataEnabled: false
+            )
+        )
+        XCTAssertFalse(
+            ArenaDemoPolicy.isCaptureFlowAllowed(
+                venueCaptureFlagEnabled: false,
+                hasRealBackend: true,
+                isDemoDataEnabled: false
+            )
+        )
+    }
+
+    @MainActor
+    func testArenaViewModelDefaultsToHonestEmptyStateWhenDemoDisabled() async {
+        let model = ArenaViewModel(demoDataEnabled: false)
+        XCTAssertTrue(model.showsComingSoonState)
+        XCTAssertEqual(model.sourceLabel, "即将开放")
+
+        await model.loadIfNeeded()
+        XCTAssertTrue(model.venues.isEmpty)
+        XCTAssertTrue(model.matches.isEmpty)
+        XCTAssertTrue(model.events.isEmpty)
+        XCTAssertTrue(model.filteredVenues.isEmpty)
+        XCTAssertTrue(model.filteredMatches.isEmpty)
+        XCTAssertTrue(model.filteredEvents.isEmpty)
+        XCTAssertEqual(model.sourceLabel, "即将开放")
+    }
+
+    @MainActor
+    func testArenaViewModelExplicitDemoModeLoadsPreviewData() async {
+        let model = ArenaViewModel(demoDataEnabled: true)
+        XCTAssertFalse(model.showsComingSoonState)
+
+        await model.loadIfNeeded()
+        XCTAssertFalse(model.venues.isEmpty)
+        XCTAssertFalse(model.matches.isEmpty)
+        XCTAssertFalse(model.events.isEmpty)
+    }
+
+    func testArenaUnavailableRepositoryRejectsMutationsHonestly() async {
+        let repository = ArenaUnavailableRepository()
+        let content = await repository.content(for: "shanghai-pudong")
+        XCTAssertEqual(content.sourceLabel, "即将开放")
+        XCTAssertTrue(content.venues.isEmpty)
+        XCTAssertTrue(content.matches.isEmpty)
+        XCTAssertTrue(content.events.isEmpty)
+
+        let query = ArenaVenueQuery(
+            latitude: 31.23,
+            longitude: 121.54,
+            radiusMeters: 5_000,
+            filters: VenueFilter(),
+            text: "",
+            city: "上海市 浦东新区"
+        )
+        let venues = await repository.nearbyVenues(query)
+        XCTAssertTrue(venues.isEmpty)
+
+        do {
+            _ = try await repository.joinMatch(matchID: UUID(), user: .currentPreview)
+            XCTFail("Expected serviceUnavailable when joining without real backend.")
+        } catch let error as ArenaJoinError {
+            XCTAssertEqual(error, .serviceUnavailable)
+        } catch {
+            XCTFail("Unexpected error: \(error)")
+        }
+
+        do {
+            _ = try await repository.leaveMatch(matchID: UUID(), user: .currentPreview)
+            XCTFail("Expected serviceUnavailable when leaving without real backend.")
+        } catch let error as ArenaJoinError {
+            XCTAssertEqual(error, .serviceUnavailable)
+        } catch {
+            XCTFail("Unexpected error: \(error)")
+        }
+    }
+
+    @MainActor
+    func testArenaCaptureFlowBlocksBookingCheckInAndRouteWhenDisabled() async throws {
+        let flow = ArenaCaptureFlowModel(
+            currentUser: .currentPreview,
+            featureFlags: FeatureFlagConfiguration(enabled: [.venueCapture]),
+            hasRealBackend: false,
+            demoDataEnabled: false
+        )
+        XCTAssertFalse(flow.isCaptureFlowEnabled)
+        let venue = makeSupportedVenue()
+
+        await flow.createPreviewBooking(venue: venue, courtID: venue.resolvedCourts[0].id)
+        XCTAssertNil(flow.currentBooking)
+        XCTAssertNil(flow.currentReservation)
+        XCTAssertTrue(flow.notice?.contains("即将开放") == true)
+
+        await flow.checkIn()
+        XCTAssertEqual(flow.lastError, .reservationNotReady)
+        XCTAssertTrue(flow.notice?.contains("尚未开放") == true)
+
+        let route = await flow.prepareVenueCaptureRoute()
+        XCTAssertNil(route)
+        XCTAssertEqual(flow.lastError, .reservationNotReady)
+        XCTAssertTrue(flow.notice?.contains("尚未开放") == true)
+
+        let venueContext = CaptureContext(
+            sessionIntent: .venueSession,
+            sportType: .badminton,
+            venueId: venue.id,
+            courtId: venue.resolvedCourts[0].id,
+            matchId: nil,
+            bookingId: nil,
+            requestedCameraMode: .record,
+            devicePreference: .venueCamera,
+            source: .arena
+        )
+        do {
+            _ = try await flow.validateForRecord(context: venueContext, token: nil)
+            XCTFail("Expected reservationNotReady when venue capture backend is unavailable.")
+        } catch let error as CaptureAccessError {
+            XCTAssertEqual(error, .reservationNotReady)
+        }
+
+        let phoneContext = CaptureContext(
+            sessionIntent: .freeRecording,
+            sportType: .badminton,
+            venueId: nil,
+            courtId: nil,
+            matchId: nil,
+            bookingId: nil,
+            requestedCameraMode: .record,
+            devicePreference: .phone,
+            source: .arena
+        )
+        let phoneValidation = try await flow.validateForRecord(context: phoneContext, token: nil)
+        XCTAssertEqual(phoneValidation, .phone)
+    }
+
     private func capability(venueID: UUID, courtID: UUID) -> VenueCaptureCapability {
         VenueCaptureCapability(
             venueId: venueID,

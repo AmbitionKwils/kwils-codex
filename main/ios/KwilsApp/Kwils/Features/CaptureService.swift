@@ -239,6 +239,7 @@ final class CameraRecorder: NSObject, ObservableObject, @unchecked Sendable {
     @Published var minimumZoomFactor: CGFloat = 1
     @Published var maximumZoomFactor: CGFloat = 1
     @Published var captureOrientationLabel = "竖屏"
+    @Published private(set) var isLandscapeCapture = false
     @Published var controlRotationDegrees: Double = 0
     @Published var previewOverlayOrientation: PerceptionImageOrientation = .up
 
@@ -684,8 +685,9 @@ final class CameraRecorder: NSObject, ObservableObject, @unchecked Sendable {
                 if !locked, device.isExposureModeSupported(.continuousAutoExposure) {
                     device.exposureMode = .continuousAutoExposure
                 }
+                let actualLocked = device.exposureMode == .locked
                 device.unlockForConfiguration()
-                DispatchQueue.main.async { self.exposureLocked = locked }
+                DispatchQueue.main.async { self.exposureLocked = actualLocked }
             } catch {
                 Self.logger.error("exposure update failed: \(error.localizedDescription, privacy: .public)")
             }
@@ -705,8 +707,9 @@ final class CameraRecorder: NSObject, ObservableObject, @unchecked Sendable {
                 if !locked, device.isWhiteBalanceModeSupported(.continuousAutoWhiteBalance) {
                     device.whiteBalanceMode = .continuousAutoWhiteBalance
                 }
+                let actualLocked = device.whiteBalanceMode == .locked
                 device.unlockForConfiguration()
-                DispatchQueue.main.async { self.whiteBalanceLocked = locked }
+                DispatchQueue.main.async { self.whiteBalanceLocked = actualLocked }
             } catch {
                 Self.logger.error("white balance update failed: \(error.localizedDescription, privacy: .public)")
             }
@@ -752,6 +755,7 @@ final class CameraRecorder: NSObject, ObservableObject, @unchecked Sendable {
         let resolvedPreviewAngle: Double
         let resolvedIsFront: Bool
         let label: String
+        let isLandscape: Bool
         let controlDegrees: Double
         let overlayOrientation: PerceptionImageOrientation
 
@@ -775,6 +779,7 @@ final class CameraRecorder: NSObject, ObservableObject, @unchecked Sendable {
         resolvedPreviewAngle = orientationController.previewAngle
         resolvedIsFront = orientationController.isFrontCamera
         label = orientationController.orientationStatusLabel
+        isLandscape = orientationController.isLandscapeCapture
         controlDegrees = orientationController.controlRotationDegrees
         overlayOrientation = PerceptionImageOrientation(
             rotationAngle: CGFloat(orientationController.previewRelativeRotationAngle)
@@ -785,6 +790,7 @@ final class CameraRecorder: NSObject, ObservableObject, @unchecked Sendable {
             guard let self else { return }
             self.publishOrientationStateOnMain(
                 label: label,
+                isLandscape: isLandscape,
                 controlDegrees: controlDegrees,
                 overlayOrientation: overlayOrientation
             )
@@ -1302,6 +1308,8 @@ final class CameraRecorder: NSObject, ObservableObject, @unchecked Sendable {
 
                 let minZoom = device.minAvailableVideoZoomFactor
                 let maxZoom = min(device.maxAvailableVideoZoomFactor, 15)
+                let currentExposureLocked = device.exposureMode == .locked
+                let currentWhiteBalanceLocked = device.whiteBalanceMode == .locked
                 DispatchQueue.main.async {
                     self.isConfiguredFlag = true
                     self.audioStatus = resolvedAudioStatus
@@ -1310,6 +1318,8 @@ final class CameraRecorder: NSObject, ObservableObject, @unchecked Sendable {
                     self.isThermalFrameRateThrottled = false
                     self.preThermalVideoProfile = nil
                     self.activeFormatLabel = resolvedVideoProfile.formatSummary
+                    self.exposureLocked = currentExposureLocked
+                    self.whiteBalanceLocked = currentWhiteBalanceLocked
                     self.minimumZoomFactor = minZoom
                     self.maximumZoomFactor = max(minZoom, maxZoom)
                     self.zoomFactor = min(max(device.videoZoomFactor, minZoom), maxZoom)
@@ -1569,6 +1579,7 @@ final class CameraRecorder: NSObject, ObservableObject, @unchecked Sendable {
         activeVideoProfile = profile
         videoFormatFallbackReason = profile.fallbackReason
         activeFormatLabel = profile.formatSummary
+        isLandscapeCapture = currentOrientationSnapshot().isLandscapeCapture
         minimumZoomFactor = 0.5
         maximumZoomFactor = 5
         zoomFactor = 1
@@ -1671,12 +1682,14 @@ final class CameraRecorder: NSObject, ObservableObject, @unchecked Sendable {
     private func handleLivePreviewAngleOnMain(_ angle: Double) {
         let previewAngle: Double
         let label: String
+        let isLandscape: Bool
         let controlDegrees: Double
         let overlayOrientation: PerceptionImageOrientation
 
         orientationLock.lock()
         previewAngle = orientationController.updatePreviewAngle(angle)
         label = orientationController.orientationStatusLabel
+        isLandscape = orientationController.isLandscapeCapture
         controlDegrees = orientationController.controlRotationDegrees
         overlayOrientation = PerceptionImageOrientation(
             rotationAngle: CGFloat(orientationController.previewRelativeRotationAngle)
@@ -1685,6 +1698,7 @@ final class CameraRecorder: NSObject, ObservableObject, @unchecked Sendable {
 
         publishOrientationStateOnMain(
             label: label,
+            isLandscape: isLandscape,
             controlDegrees: controlDegrees,
             overlayOrientation: overlayOrientation
         )
@@ -1702,6 +1716,7 @@ final class CameraRecorder: NSObject, ObservableObject, @unchecked Sendable {
         }
 
         let label: String
+        let isLandscape: Bool
         let controlDegrees: Double
         let overlayOrientation: PerceptionImageOrientation
 
@@ -1711,6 +1726,7 @@ final class CameraRecorder: NSObject, ObservableObject, @unchecked Sendable {
         }
         _ = orientationController.lockForRecordingSession()
         label = orientationController.orientationStatusLabel
+        isLandscape = orientationController.isLandscapeCapture
         controlDegrees = orientationController.controlRotationDegrees
         overlayOrientation = PerceptionImageOrientation(
             rotationAngle: CGFloat(orientationController.previewRelativeRotationAngle)
@@ -1720,6 +1736,7 @@ final class CameraRecorder: NSObject, ObservableObject, @unchecked Sendable {
         let publish: () -> Void = { [weak self] in
             self?.publishOrientationStateOnMain(
                 label: label,
+                isLandscape: isLandscape,
                 controlDegrees: controlDegrees,
                 overlayOrientation: overlayOrientation
             )
@@ -1735,6 +1752,7 @@ final class CameraRecorder: NSObject, ObservableObject, @unchecked Sendable {
         let update: CaptureOrientationController.CaptureAngleUpdate
         let isFront: Bool
         let label: String
+        let isLandscape: Bool
         let controlDegrees: Double
         let overlayOrientation: PerceptionImageOrientation
 
@@ -1742,6 +1760,7 @@ final class CameraRecorder: NSObject, ObservableObject, @unchecked Sendable {
         update = orientationController.unlockAfterRecordingSession()
         isFront = orientationController.isFrontCamera
         label = orientationController.orientationStatusLabel
+        isLandscape = orientationController.isLandscapeCapture
         controlDegrees = orientationController.controlRotationDegrees
         overlayOrientation = PerceptionImageOrientation(
             rotationAngle: CGFloat(orientationController.previewRelativeRotationAngle)
@@ -1751,6 +1770,7 @@ final class CameraRecorder: NSObject, ObservableObject, @unchecked Sendable {
         let publish: () -> Void = { [weak self] in
             self?.publishOrientationStateOnMain(
                 label: label,
+                isLandscape: isLandscape,
                 controlDegrees: controlDegrees,
                 overlayOrientation: overlayOrientation
             )
@@ -1768,10 +1788,12 @@ final class CameraRecorder: NSObject, ObservableObject, @unchecked Sendable {
 
     private func publishOrientationStateOnMain(
         label: String,
+        isLandscape: Bool,
         controlDegrees: Double,
         overlayOrientation: PerceptionImageOrientation
     ) {
         if captureOrientationLabel != label { captureOrientationLabel = label }
+        if isLandscapeCapture != isLandscape { isLandscapeCapture = isLandscape }
         if controlRotationDegrees != controlDegrees { controlRotationDegrees = controlDegrees }
         if previewOverlayOrientation != overlayOrientation { previewOverlayOrientation = overlayOrientation }
     }

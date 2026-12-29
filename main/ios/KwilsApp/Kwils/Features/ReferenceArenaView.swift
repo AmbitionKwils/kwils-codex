@@ -29,9 +29,33 @@ struct ReferenceArenaView: View {
     }
 
     var body: some View {
+        Group {
+            if model.showsComingSoonState {
+                comingSoonContent
+            } else {
+                demoArenaContent
+            }
+        }
+        .navigationBarHidden(true)
+        .task(id: store.authState) {
+            let user = ArenaUser(authState: store.authState)
+            captureFlow.updateCurrentUser(user)
+            await model.updateCurrentUser(user)
+            await model.loadIfNeeded()
+            applyRequestedRouteIfNeeded()
+        }
+        .onChange(of: requestedRoute) { _, _ in applyRequestedRouteIfNeeded() }
+        .onChange(of: captureFlow.notice) { _, notice in
+            guard let notice else { return }
+            store.notice = notice
+            captureFlow.notice = nil
+        }
+    }
+
+    private var demoArenaContent: some View {
         @Bindable var model = model
 
-        ScrollView(showsIndicators: false) {
+        return ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 16) {
                 header
                 topBar
@@ -58,7 +82,6 @@ struct ReferenceArenaView: View {
                 .allowsHitTesting(false)
         }
         .background(Color.white)
-        .navigationBarHidden(true)
         .sheet(isPresented: $showFilters) {
             ArenaFilterSheet(
                 venueFilters: $model.searchState.venueFilters,
@@ -91,30 +114,161 @@ struct ReferenceArenaView: View {
                 )
             }
         }
-        .task(id: store.authState) {
-            let user = ArenaUser(authState: store.authState)
-            captureFlow.updateCurrentUser(user)
-            await model.updateCurrentUser(user)
-            await model.loadIfNeeded()
-            applyRequestedRouteIfNeeded()
-        }
-        .onChange(of: requestedRoute) { _, _ in applyRequestedRouteIfNeeded() }
         .onChange(of: model.searchState.venueFilters) { _, _ in
             model.scheduleSearch()
         }
         .onChange(of: model.searchState.matchFilters) { _, _ in
             model.scheduleSearch()
         }
-        .onChange(of: captureFlow.notice) { _, notice in
-            guard let notice else { return }
-            store.notice = notice
-            captureFlow.notice = nil
+    }
+
+    private var comingSoonContent: some View {
+        ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 16) {
+                HStack(alignment: .center, spacing: 12) {
+                    Text("Arena")
+                        .font(.largeTitle.weight(.black))
+                        .italic()
+                        .foregroundStyle(ReferenceDesign.ink)
+                    Spacer()
+                    Text("即将开放")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(ReferenceDesign.ink)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(ReferenceDesign.lime.opacity(0.35), in: Capsule())
+                }
+
+                ReferenceCard(radius: ReferenceDesign.cardRadius) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack(spacing: 12) {
+                            Image(systemName: "sportscourt.fill")
+                                .font(.title3.weight(.bold))
+                                .foregroundStyle(ReferenceDesign.limeDark)
+                                .frame(width: 44, height: 44)
+                                .background(ReferenceDesign.lime.opacity(0.22), in: Circle())
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("场馆与约球即将开放")
+                                    .font(.headline.weight(.bold))
+                                    .foregroundStyle(ReferenceDesign.ink)
+                                Text("暂不展示模拟场馆、价格或空场")
+                                    .font(.caption.weight(.medium))
+                                    .foregroundStyle(ReferenceDesign.secondary)
+                            }
+                        }
+                        Text("真实场馆、价格、空场时段与约球服务尚未接通。正式版已关闭演示数据与模拟签到流程，避免误导出行。")
+                            .font(.subheadline)
+                            .foregroundStyle(ReferenceDesign.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(16)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+
+                ReferenceCard(radius: ReferenceDesign.cardRadius) {
+                    VStack(alignment: .leading, spacing: 14) {
+                        Text("开放后你可以做什么")
+                            .font(.headline.weight(.bold))
+                            .foregroundStyle(ReferenceDesign.ink)
+                        comingSoonFeatureRow(
+                            icon: "mappin.and.ellipse",
+                            title: "找场地",
+                            detail: "查看附近真实羽毛球场馆、地板材质、灯光条件与实时空场，标注支持固定机位录像的场馆。"
+                        )
+                        comingSoonFeatureRow(
+                            icon: "person.2.fill",
+                            title: "约球友",
+                            detail: "按水平、单双打、时间和距离匹配球局，缺人时可发起约球。"
+                        )
+                        comingSoonFeatureRow(
+                            icon: "trophy.fill",
+                            title: "球局与赛事",
+                            detail: "查看本地小型赛事分组与赛程，比分直接同步录像记分。"
+                        )
+                        comingSoonFeatureRow(
+                            icon: "video.badge.checkmark",
+                            title: "签到即开录",
+                            detail: "到场完成真实签到后，自动关联场馆、场地号与对阵信息并进入录像。"
+                        )
+                    }
+                    .padding(16)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+
+                ReferenceCard(radius: ReferenceDesign.cardRadius) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("当前可用")
+                            .font(.headline.weight(.bold))
+                            .foregroundStyle(ReferenceDesign.ink)
+                        Text("现在暂不产生预约、扣费或签到记录。你可以直接用手机录像、记分和回放复盘。")
+                            .font(.subheadline)
+                            .foregroundStyle(ReferenceDesign.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Button {
+                            let context = CaptureContext(
+                                sessionIntent: .freeRecording,
+                                sportType: .badminton,
+                                venueId: nil,
+                                courtId: nil,
+                                matchId: nil,
+                                bookingId: nil,
+                                requestedCameraMode: .record,
+                                devicePreference: .phone,
+                                source: .record
+                            )
+                            openRoute(.record(context: context))
+                        } label: {
+                            HStack(spacing: 8) {
+                                Image(systemName: "video.fill")
+                                Text("用手机开始录像")
+                            }
+                            .font(.subheadline.weight(.bold))
+                            .foregroundStyle(ReferenceDesign.onAccent)
+                            .frame(maxWidth: .infinity, minHeight: 48)
+                            .background(ReferenceDesign.lime, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("kwils.arena.comingsoon.record")
+                    }
+                    .padding(16)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            .padding(.horizontal, 15)
+            .padding(.top, 12)
+            .padding(.bottom, 28)
+        }
+        .background(ReferenceDesign.canvas)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("kwils.arena.comingsoon")
+    }
+
+    private func comingSoonFeatureRow(icon: String, title: String, detail: String) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: icon)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(ReferenceDesign.ink)
+                .frame(width: 32, height: 32)
+                .background(ReferenceDesign.canvas, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(ReferenceDesign.ink)
+                Text(detail)
+                    .font(.footnote)
+                    .foregroundStyle(ReferenceDesign.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 
     private func applyRequestedRouteIfNeeded() {
         guard let route = requestedRoute, let id = route.resourceId else { return }
         defer { requestedRoute = nil }
+        if model.showsComingSoonState {
+            store.notice = "场馆与约球服务即将开放，暂无法查看该内容。"
+            return
+        }
         switch route.destination {
         case .venue:
             guard let venue = model.venues.first(where: { $0.id == id }) else {
@@ -1244,17 +1398,29 @@ final class ArenaViewModel {
     private let repository: any ArenaRepository
     private let locationService: any LocationServicing
     private(set) var currentUser: ArenaUser?
+    let showsComingSoonState: Bool
+    private let demoDataEnabled: Bool
 
     init(
-        repository: any ArenaRepository = ArenaPreviewRepository(),
+        repository: (any ArenaRepository)? = nil,
         locationService: (any LocationServicing)? = nil,
-        currentUser: ArenaUser? = nil
+        currentUser: ArenaUser? = nil,
+        demoDataEnabled: Bool = ArenaDemoPolicy.isDemoDataEnabled
     ) {
-        self.repository = repository
+        self.demoDataEnabled = demoDataEnabled
+        self.showsComingSoonState = repository == nil && !demoDataEnabled
+        if let repository {
+            self.repository = repository
+        } else {
+            self.repository = demoDataEnabled ? ArenaPreviewRepository() : ArenaUnavailableRepository()
+        }
         self.locationService = locationService ?? LocationService()
         self.currentUser = currentUser
         self.availableCities = ArenaFixtures.supportedCities
         self.selectedCity = ArenaFixtures.supportedCities.first ?? .fallback
+        if self.showsComingSoonState {
+            self.sourceLabel = "即将开放"
+        }
     }
 
     var locationHeadline: String {
@@ -1414,6 +1580,8 @@ final class ArenaViewModel {
             return "该球局状态已变化，暂时不能加入。"
         } catch ArenaJoinError.authenticationRequired {
             return "请先登录后再加入球局。"
+        } catch ArenaJoinError.serviceUnavailable {
+            return "约球服务即将开放，暂不支持加入球局。"
         } catch {
             return "加入球局失败，请稍后重试。"
         }
@@ -1626,6 +1794,74 @@ enum ArenaJoinError: Error, Equatable {
     case authenticationRequired
     case hostExitRequiresTransfer
     case notFound
+    case serviceUnavailable
+}
+
+/// Arena 数据源与演示开关策略。
+/// 真实后端接通前，正式版（非 DEBUG）始终关闭模拟数据与模拟签到流程，仅展示诚实空状态。
+enum ArenaDemoPolicy {
+    static let demoEnvironmentKey = "KWILS_ARENA_DEMO"
+    static let previewEnvironmentKey = "KWILS_PREVIEW"
+    /// 真实 Arena 后端尚未接入；接通并完成 Staging 验收后再由独立 PR 切换。
+    static let hasRealBackend = false
+
+    static func isDemoDataEnabled(
+        isDebugBuild: Bool,
+        environment: [String: String]
+    ) -> Bool {
+        guard isDebugBuild else { return false }
+        return environment[demoEnvironmentKey] == "1"
+            || environment[previewEnvironmentKey] == "1"
+    }
+
+    static var isDemoDataEnabled: Bool {
+        #if DEBUG
+        isDemoDataEnabled(isDebugBuild: true, environment: ProcessInfo.processInfo.environment)
+        #else
+        false
+        #endif
+    }
+
+    static func isCaptureFlowAllowed(
+        venueCaptureFlagEnabled: Bool,
+        hasRealBackend: Bool,
+        isDemoDataEnabled: Bool
+    ) -> Bool {
+        if hasRealBackend {
+            return venueCaptureFlagEnabled
+        }
+        return isDemoDataEnabled && venueCaptureFlagEnabled
+    }
+}
+
+/// 真实后端接入前的正式版占位仓储：不返回任何模拟场馆、价格、空场、球局或赛事，
+/// 也不伪造加入/退出成功。
+actor ArenaUnavailableRepository: ArenaRepository {
+    func content(for cityID: String) async -> ArenaCityContent {
+        .comingSoon
+    }
+
+    func nearbyVenues(_ query: ArenaVenueQuery) async -> [ArenaVenue] {
+        []
+    }
+
+    func matches(_ query: ArenaMatchQuery) async -> [ArenaMatch] {
+        []
+    }
+
+    func joinMatch(matchID: UUID, user: ArenaUser?) async throws -> ArenaMatch {
+        throw ArenaJoinError.serviceUnavailable
+    }
+
+    func leaveMatch(matchID: UUID, user: ArenaUser?) async throws -> ArenaMatch {
+        throw ArenaJoinError.serviceUnavailable
+    }
+
+    nonisolated func matchUpdates(matchID: UUID) -> AsyncStream<ArenaMatch> {
+        AsyncStream { continuation in
+            continuation.finish()
+        }
+    }
 }
 
 actor ArenaPreviewRepository: ArenaRepository {
@@ -3085,6 +3321,8 @@ final class ArenaCaptureFlowModel {
     private let venueCaptureEnabled: Bool
     private var currentCapability: VenueCaptureCapability?
 
+    var isCaptureFlowEnabled: Bool { venueCaptureEnabled }
+
     var currentBooking: ArenaBooking?
     var currentReservation: CaptureReservation?
     var currentSessionReference: CaptureSessionReference?
@@ -3100,7 +3338,9 @@ final class ArenaCaptureFlowModel {
         networkSimulator: VenueCaptureNetworkSimulator? = nil,
         currentUser: ArenaUser? = nil,
         featureFlags: FeatureFlagConfiguration = .releaseDefault,
-        venueCaptureEnabled: Bool? = nil
+        venueCaptureEnabled: Bool? = nil,
+        hasRealBackend: Bool = ArenaDemoPolicy.hasRealBackend,
+        demoDataEnabled: Bool = ArenaDemoPolicy.isDemoDataEnabled
     ) {
         #if DEBUG
         let requestedPreviewState = ProcessInfo.processInfo.environment["KWILS_ARENA_EDGE_STATE"]
@@ -3114,10 +3354,12 @@ final class ArenaCaptureFlowModel {
         let postCheckInState: VenueCaptureNetworkSimulatorState? = requestedPreviewState == "offline" ? .offline : nil
         let simulator = networkSimulator ?? VenueCaptureNetworkSimulator(state: previewState)
         let tokenLifetime: TimeInterval = ProcessInfo.processInfo.environment["KWILS_ARENA_ACCESS_EXPIRED"] == "1" ? -1 : 5 * 60
+        let flagOrDemoEnabled = featureFlags.isEnabled(.venueCapture) || demoDataEnabled
         #else
         let simulator = networkSimulator ?? VenueCaptureNetworkSimulator()
         let tokenLifetime: TimeInterval = 5 * 60
         let postCheckInState: VenueCaptureNetworkSimulatorState? = nil
+        let flagOrDemoEnabled = featureFlags.isEnabled(.venueCapture)
         #endif
         self.networkSimulator = repository == nil ? simulator : networkSimulator
         self.postCheckInSimulatorState = postCheckInState
@@ -3126,15 +3368,11 @@ final class ArenaCaptureFlowModel {
             network: simulator
         )
         self.currentUser = currentUser
-        #if DEBUG
-        self.venueCaptureEnabled = venueCaptureEnabled ?? (
-            featureFlags.isEnabled(.venueCapture)
-                || ProcessInfo.processInfo.environment["KWILS_PREVIEW"] == "1"
+        self.venueCaptureEnabled = venueCaptureEnabled ?? ArenaDemoPolicy.isCaptureFlowAllowed(
+            venueCaptureFlagEnabled: flagOrDemoEnabled,
+            hasRealBackend: hasRealBackend,
+            isDemoDataEnabled: demoDataEnabled
         )
-        #else
-        self.venueCaptureEnabled = venueCaptureEnabled
-            ?? featureFlags.isEnabled(.venueCapture)
-        #endif
     }
 
     var bookingPageState: ArenaBookingPageState {
@@ -3161,7 +3399,7 @@ final class ArenaCaptureFlowModel {
 
     var bookingStatusMessage: String {
         if !venueCaptureEnabled {
-            return "场馆 Capture 尚未通过发布开关，真实控制不可用。"
+            return "场馆录像与签到服务即将开放，暂不支持场馆设备控制。"
         }
         if let lastError {
             switch lastError {
@@ -3231,7 +3469,7 @@ final class ArenaCaptureFlowModel {
 
     func createPreviewBooking(venue: ArenaVenue, courtID: UUID, matchID: UUID? = nil) async {
         guard venueCaptureEnabled else {
-            notice = "场馆 Capture 尚未通过发布开关。"
+            notice = "场馆预约与签到服务即将开放，暂不支持创建预约。"
             return
         }
         guard let currentUser else {
@@ -3277,6 +3515,11 @@ final class ArenaCaptureFlowModel {
     }
 
     func checkIn() async {
+        guard venueCaptureEnabled else {
+            lastError = .reservationNotReady
+            notice = "场馆签到服务尚未开放，无法完成签到。"
+            return
+        }
         guard let currentUser, let reservation = currentReservation else { return }
         do {
             let payload = try await repository.issueCheckInPayload(
@@ -3301,6 +3544,11 @@ final class ArenaCaptureFlowModel {
     }
 
     func prepareVenueCaptureRoute() async -> AppRoute? {
+        guard venueCaptureEnabled else {
+            lastError = .reservationNotReady
+            notice = "场馆录像服务尚未开放，请在开放后完成签到再开录。"
+            return nil
+        }
         guard let currentUser, let reservation = currentReservation else {
             lastError = .reservationMissing
             return nil
@@ -3345,6 +3593,9 @@ final class ArenaCaptureFlowModel {
         token: CaptureAccessToken?
     ) async throws -> CaptureAccessValidation {
         do {
+            if context.devicePreference != .phone, !venueCaptureEnabled {
+                throw CaptureAccessError.reservationNotReady
+            }
             guard let currentUser else { throw CaptureAccessError.unauthorized }
             if context.devicePreference != .phone, currentReservation == nil {
                 throw CaptureAccessError.reservationMissing
@@ -3523,6 +3774,7 @@ struct ArenaCityContent: Sendable {
     let events: [ArenaEvent]
 
     static let empty = ArenaCityContent(sourceLabel: "空数据", venues: [], matches: [], events: [])
+    static let comingSoon = ArenaCityContent(sourceLabel: "即将开放", venues: [], matches: [], events: [])
 }
 
 private struct ArenaFilterSheet: View {
