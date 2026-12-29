@@ -25,14 +25,14 @@
 | Hero | T12 | reviewLatestSession / reviewHighlights | 打开对应资产回放 | `openRecording` → Replay | UI `testTodayRecordingOpensItsAssetDetailDirectly` | REAL；高光需 `autoHighlight` flag，Release 默认关闭 |
 | Hero | T13 | resolveDeviceIssue | 相机权限被拒时打开系统设置，否则打开 Device Detail | ReferenceHomeView | 引擎单测 | REAL |
 | Hero | T14 | resumeUpload / viewActivity | 打开 Activity Center | ReferenceHomeView | 引擎单测 | REAL |
-| Hero | T15 | 优先级 | 录制中 > 设备严重问题 > 1 小时内预约 > 可录制 > 15 分钟内新录像 > 高光就绪 > 上传失败 > AI 处理中 | `NextBestActionEngine` | `testFrozenPriorityOrderAcrossCompetingStates` | REAL（见风险 R2） |
+| Hero | T15 | 优先级 | 录制中 > 设备严重问题 > 1 小时内预约 > **15 分钟内刚结束的录像（含比分/时长/回放与显著开录双入口）** > 可录制 > 高光就绪 > 上传失败 > AI 处理中 | `NextBestActionEngine`、`NextBestActionEngine.isRecentSessionPrioritized` | `testFrozenPriorityOrderAcrossCompetingStates`、`testRecentSessionWindowBoundaries`、`testRecentSessionHeroIncludesRealScorelineAndOmitsPlaceholder` | REAL（R2 已按总指令 5.1 调整） |
 | Activity | T20 | 上传「重试」 | `ActivityRetryService` 先读状态，只有 failed 才重试；再点返回 `alreadyRunning` | MediaStore `retryUpload` | `ActivityRetryServiceTests` | REAL |
 | Activity | T21 | AI「重试」 | failed / waitingRetry 才重试；幂等 | MediaStore `retryJob` | `ActivityRetryServiceTests` | REAL |
 | Activity | T22 | 导出「重试」 | 同一 timeline 有更新的进行中 / 已完成导出就直接返回它，否则只新建一次 | MediaStore `export(timelineID:)` | `ActivityRetryServiceTests` | REAL（媒体层没有原地重试，重试会产生新任务 id） |
 | Activity | T23 | 排序 | 失败 → 进行中 → 已完成 / 取消；已完成按完成时间倒序 | `ActivityCenterOrdering` | `testOrderingPutsOldCompletedJobsLast` | REAL |
 | Activity | T24 | 重试结果提示 | 行内显示结果文案，已生效后禁用按钮 | ActivityCenterView | UI `testTodayActivityCenterShowsFailedUploadAndRetry`（只断言按钮存在） | REAL |
 | 离线 | T30 | 缓存提示 | 首帧先显示缓存，离线时合并缓存并标「离线 · 展示缓存数据」 | `TodaySnapshotCache` | `testOfflineCacheLoadsImmediatelyAndIsMarkedStale` | REAL；真实断网下录像未测 |
-| 时间线 | T31 | Today Timeline | 预约 / 录像完成 / 高光就绪 | `TodayAggregator.timeline` | — | PARTIAL：实时数据传入 `analyses: []`，「AI Highlights Ready」实际不会出现 |
+| 时间线 | T31 | 今日时间线 | 球局预约 / 录像已保存 / AI 高光就绪 | `TodayAggregator.timeline` | — | PARTIAL：实时数据传入 `analyses: []`，「AI 高光就绪」实际不会出现 |
 | 最近一场 | T40 | 封面 / 进入回放 | 打开资产 | `openRecording` | UI | REAL |
 | 最近一场 | T41 | 回放库 | 切到 Replay | `select(.replay)` | — | REAL |
 | 最近一场 | T42 | 开始第一次录制 | `open(.record)` | AppShell | — | REAL |
@@ -84,11 +84,11 @@
 ## 风险与待办
 
 - R1 性能（待独立 PR 修复）：`snapshot`（`ReferenceHomeView.swift:658`）与 `readiness`（`ReferenceHomeView.swift:654`）均为无缓存计算属性，每次读取都会完整触发 `liveSnapshot` → `deviceStateStore`，同步执行 `AVCaptureDevice` 查询、音视频权限读取、`FileManager.attributesOfFileSystem` 磁盘剩余空间系统调用及资产/任务排序聚合；单次首屏 `body` 渲染求值达 39+ 次（文件内共 54 处引用）。
-- R2 优先级：设备就绪时 Hero 固定是「开始记录」，刚录完、高光、上传失败、处理中只会出现在次级卡片。这是测试冻结的设计，需要产品确认。
+- R2 **已修复（2026-12-29，`feat/today-hero-r2-r6`）**：`NextBestActionEngine` 抽取纯逻辑静态判定 `isRecentSessionPrioritized(session:now:window:)`（默认 15 分钟，含 15:00 边界，排除无录像与未来时间戳），并将「刚刚这场」置顶到 `startRecording` 之前（仍低于录制中、严重设备问题与 1 小时内预约）。`TodayHeroState` 新增 `.recentSession`；Hero 在 15 分钟内显示真实比分（`TodayLastSession.displayScoreline`，过滤 `"待复盘"` / `"待补充"` 占位）、时长、高光数与「查看回放」主按钮，并保留非嵌套的 ≥48pt 显著「开始录制」入口（`kwils.home.capture`）；超过 15 分钟恢复常规 Hero。`ready` / `degraded` / `offline-cache` 预览 fixture 同步将历史录像时间设为 1 小时前，并新增 `recent-session` fixture。
 - R3 就绪探测固定延时（待独立 PR 修复）：`startReadinessProbeIfNeeded()`（`ReferenceHomeView.swift:875-882`）调用 `discovery.start()` 后仅 `Task.sleep(350ms)` 即置 `readinessProbeFinished = true`；`CaptureSourceDiscovery`（`CaptureSources.swift:149-203`）在 `NWBrowser` 运行期 `scanState` 恒为 `.scanning`，尚无首轮局域网设备发现收敛回调。
 - R4 **已修复（2026-12-28，`feat/today-design-tokens`）**：`TodayDeviceSummary.id` 原为 `UUID = UUID()`，每次 `snapshot` 求值都生成随机 UUID，导致 `ForEach` 行身份每次重绘被销毁重建且相同输入的 `TodaySnapshot` 无法相等。现改为必填稳定 `String`（`ReferenceHomeView.swift:1572-1616`），由 `CameraSource.id`（本机 `AVCaptureDevice.uniqueID` / 远端 Bonjour 端点标识，带空值与重复槽位兜底）、固定占位 ID（`"placeholder-cam-2"` / `"placeholder-no-device"`）或 `DeviceHealth.deviceId`（DEBUG fixture）确定性生成；JSON 仍编码为字符串，与 `TodaySnapshotCache` 既有缓存向后兼容。
 - R5 写死场馆名（跨模块阻塞，待 Arena 契约补齐）：`AppShell.todayUpcomingBooking`（`AppShell.swift:387-405`）将 `venueName` 硬编码为「Arena 场馆」。根因是 `ArenaBooking`（`ReferenceArenaView.swift:2499`）仅含 `venueId` / `courtId` UUID，`ArenaCaptureFlowModel` 未持有已选场馆名，且不能用离线 `ArenaFixtures` mock 伪装真实预约场馆。需 Arena 模块在预约模型或仓储契约中暴露场馆名与场地号后联动修复。
-- R6 中英文混用（待与 UI 测试联动清零）：`ReferenceHomeView.swift` 与 `TodayPhase3.swift` 存在 `Today Timeline`、`All Systems Ready`、`N Issue`、`Device Detail`、`Activity Center`、`Booking`、`Recording Complete`、`AI Highlights Ready`、`Cam 1/2`、Hero 大写英文徽标（`ACTIVE` / `READY` 等）及 `1 次点击进入 Record` 等中英混排。其中 `TodayPhase3.swift:592` `.navigationTitle("Activity Center")` 被 `KwilsReplayUITests.swift:398` 直接断言，需在具备模拟器测试运行的 PR 中与 UI 测试同步改名验收。
+- R6 **已修复（2026-12-29，`feat/today-hero-r2-r6`）**：已清理 `ReferenceHomeView.swift` 与 `TodayPhase3.swift` 全部用户可见英文残留（`Today Timeline` → 「今日时间线」、`Activity Center` → 「后台活动」、`Device Detail` → 「设备详情」、`All Systems Ready` → 「设备全部就绪」、`N Issue` → 「N 项异常」、`Booking` → 「球局预约」、`Recording Complete` → 「录像已保存」、`AI Highlights Ready` → 「AI 高光就绪」、`Cam 1/2` → 「机位 1/2」、Hero 英文徽标、`Record` / `Preflight` / `SessionAnalysis` / `Arena` / `Kwils Capture` 混排文案），并同步更新 `KwilsReplayUITests.swift:398` 导航栏断言为「后台活动」及新增单测 `testTodayHeroCopyContainsNoEnglishResidue`。
 
 ## Dark Mode 评估（只出方案，等确认后再改）
 

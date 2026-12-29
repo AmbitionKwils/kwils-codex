@@ -19,10 +19,11 @@ enum TodayHeroState: String, Codable, CaseIterable, Hashable, Sendable {
     case upcoming
     case processing
     case highlightReady
+    case recentSession
 
     var tone: Color {
         switch self {
-        case .ready, .highlightReady: ReferenceDesign.statusSuccess
+        case .ready, .highlightReady, .recentSession: ReferenceDesign.statusSuccess
         case .active: ReferenceDesign.statusActiveCapture
         case .degraded, .upcoming, .processing: ReferenceDesign.statusWarning
         }
@@ -35,17 +36,19 @@ enum TodayHeroState: String, Codable, CaseIterable, Hashable, Sendable {
         case .upcoming: "下一场比赛"
         case .processing: "后台处理状态"
         case .highlightReady: "最新分析结果"
+        case .recentSession: "刚刚这场"
         }
     }
 
     var supportingBadge: String {
         switch self {
-        case .ready: "1 次点击进入 Record"
-        case .active: "录像以 Record 为准"
+        case .ready: "一键开录"
+        case .active: "以录像页状态为准"
         case .degraded: "先处理最重要的问题"
-        case .upcoming: "Arena 上下文"
+        case .upcoming: "来自约球预约"
         case .processing: "本地录像不受影响"
-        case .highlightReady: "结果来自 SessionAnalysis"
+        case .highlightReady: "智能分析已完成"
+        case .recentSession: "完赛 15 分钟内"
         }
     }
 }
@@ -84,15 +87,31 @@ struct NextBestActionInput: Sendable {
 }
 
 struct NextBestActionEngine {
+    static let defaultRecentSessionWindow: TimeInterval = 15 * 60
+
     private let bookingWindow: TimeInterval = 60 * 60
-    private let recentSessionWindow: TimeInterval = 15 * 60
+    private let recentSessionWindow: TimeInterval = NextBestActionEngine.defaultRecentSessionWindow
+
+    /// 纯逻辑判定：最近一场录像是否在「刚刚这场」置顶时间窗内（默认 15 分钟，含 15:00 边界）。
+    /// - 无录像：false
+    /// - 未来时间戳（now < createdAt）：false
+    /// - 0 <= elapsed <= window：true
+    static func isRecentSessionPrioritized(
+        session: TodayLastSession?,
+        now: Date,
+        window: TimeInterval = defaultRecentSessionWindow
+    ) -> Bool {
+        guard let session else { return false }
+        let elapsed = now.timeIntervalSince(session.createdAt)
+        return elapsed >= 0 && elapsed <= window
+    }
 
     func resolve(_ input: NextBestActionInput) -> PrimaryAction {
         if input.activeCapture != nil {
             return PrimaryAction(
                 kind: .continueRecording,
                 heroState: .active,
-                badge: "ACTIVE",
+                badge: "录制中",
                 title: "比赛正在记录",
                 detail: "本地录像正在进行",
                 buttonTitle: "返回录制"
@@ -103,7 +122,7 @@ struct NextBestActionEngine {
             return PrimaryAction(
                 kind: .resolveDeviceIssue,
                 heroState: .degraded,
-                badge: "DEGRADED",
+                badge: "需处理",
                 title: "设备需要处理",
                 detail: input.readiness.issues.first?.message ?? "发现严重设备问题",
                 buttonTitle: input.readiness.issues.contains(.cameraPermissionDenied) ? "去设置" : "查看问题"
@@ -117,12 +136,33 @@ struct NextBestActionEngine {
             return PrimaryAction(
                 kind: .upcomingMatch,
                 heroState: .upcoming,
-                badge: "UPCOMING",
+                badge: "即将开场",
                 title: "\(booking.startsAt.formatted(.dateTime.hour().minute())) · \(booking.venueName)",
                 detail: captureCanStart(input.readiness)
-                    ? "Kwils Capture 已准备好 · 距离比赛 \(minutes) 分钟"
+                    ? "Kwils 录像已准备好 · 距离比赛 \(minutes) 分钟"
                     : "距离比赛 \(minutes) 分钟 · 设备仍需检查",
                 buttonTitle: "准备设备"
+            )
+        }
+
+        if Self.isRecentSessionPrioritized(
+            session: input.recentSession,
+            now: input.now,
+            window: recentSessionWindow
+        ), let session = input.recentSession {
+            var summaryParts: [String] = []
+            if let scoreline = session.displayScoreline {
+                summaryParts.append("比分 \(scoreline)")
+            }
+            summaryParts.append("时长 \(session.durationText)")
+            summaryParts.append(session.analysisStatusText)
+            return PrimaryAction(
+                kind: .reviewLatestSession,
+                heroState: .recentSession,
+                badge: "刚刚这场",
+                title: "刚刚这场 · \(session.durationText)",
+                detail: summaryParts.joined(separator: " · "),
+                buttonTitle: "查看回放"
             )
         }
 
@@ -131,23 +171,10 @@ struct NextBestActionEngine {
             return PrimaryAction(
                 kind: .startRecording,
                 heroState: degraded ? .degraded : .ready,
-                badge: degraded ? "DEGRADED" : "READY",
+                badge: degraded ? "降级可用" : "已就绪",
                 title: degraded ? (input.readiness.warnings.first?.message ?? "可以录制") : "设备已经准备好",
                 detail: degraded ? "仍可使用主机位录像" : "\(input.readiness.readyCameraCount) 个机位已连接",
                 buttonTitle: degraded ? "使用主机位继续" : "开始记录"
-            )
-        }
-
-        if let session = input.recentSession,
-           input.now.timeIntervalSince(session.createdAt) >= 0,
-           input.now.timeIntervalSince(session.createdAt) <= recentSessionWindow {
-            return PrimaryAction(
-                kind: .reviewLatestSession,
-                heroState: .processing,
-                badge: "SESSION COMPLETE",
-                title: "\(session.durationText) 的比赛已保存",
-                detail: session.analysisStatusText,
-                buttonTitle: "查看回放"
             )
         }
 
@@ -158,7 +185,7 @@ struct NextBestActionEngine {
             return PrimaryAction(
                 kind: .reviewHighlights,
                 heroState: .highlightReady,
-                badge: "HIGHLIGHT READY",
+                badge: "高光就绪",
                 title: "\(count) 个精彩瞬间已经准备好",
                 detail: "本场分析已完成",
                 buttonTitle: "查看精彩"
@@ -169,7 +196,7 @@ struct NextBestActionEngine {
             return PrimaryAction(
                 kind: .resumeUpload,
                 heroState: .processing,
-                badge: "UPLOAD PAUSED",
+                badge: "上传暂停",
                 title: "录像上传需要处理",
                 detail: "本地录像安全，恢复网络后可以重试",
                 buttonTitle: "恢复上传"
@@ -182,7 +209,7 @@ struct NextBestActionEngine {
             return PrimaryAction(
                 kind: .viewActivity,
                 heroState: .processing,
-                badge: "PROCESSING",
+                badge: "分析中",
                 title: "刚刚的比赛正在分析",
                 detail: "AI \(Int((progress * 100).rounded()))%",
                 buttonTitle: "查看进度"
@@ -192,7 +219,7 @@ struct NextBestActionEngine {
         return PrimaryAction(
             kind: .resolveDeviceIssue,
             heroState: .degraded,
-            badge: "CHECKING",
+            badge: "检查中",
             title: "正在确认录制状态",
             detail: input.readiness.issues.first?.message ?? input.readiness.warnings.first?.message ?? "正在检查设备",
             buttonTitle: "查看状态"
@@ -291,7 +318,7 @@ extension TodaySnapshot {
         value.primaryAction = PrimaryAction(
             kind: .resolveDeviceIssue,
             heroState: .degraded,
-            badge: "CHECKING",
+            badge: "检查中",
             title: "正在确认录制状态",
             detail: "先展示最近缓存，设备检查完成后立即更新",
             buttonTitle: "查看状态"
@@ -589,7 +616,7 @@ struct ActivityCenterView: View {
                 }
             }
         }
-        .navigationTitle("Activity Center")
+        .navigationTitle("后台活动")
         .navigationBarTitleDisplayMode(.inline)
         .accessibilityIdentifier("kwils.activity.center")
     }
@@ -645,15 +672,15 @@ struct TodayDeviceDetailView: View {
 
             Section("检查结果") {
                 if issueCount == 0 {
-                    Label("All Systems Ready", systemImage: "checkmark.circle.fill")
+                    Label("设备全部就绪", systemImage: "checkmark.circle.fill")
                         .foregroundStyle(ReferenceDesign.statusSuccess)
                 } else {
-                    Label("\(issueCount) Issue", systemImage: "exclamationmark.triangle.fill")
+                    Label("\(issueCount) 项异常", systemImage: "exclamationmark.triangle.fill")
                         .foregroundStyle(ReferenceDesign.statusCritical)
                 }
             }
         }
-        .navigationTitle("Device Detail")
+        .navigationTitle("设备详情")
         .navigationBarTitleDisplayMode(.inline)
         .accessibilityIdentifier("kwils.device.detail")
     }
