@@ -103,25 +103,30 @@ struct CreatorStudioView: View {
 
     let entry: CreatorStudioEntry
     private let repository: EditProjectRepository
+    private let analysisReader: any SessionAnalysisReading
     /// 由组合根（AppShell）传入时，渲染完成后把社区播放版本交回调用方，
     /// 不再在 Creator 内部打开社区发布流程。为 nil 时保持原有行为。
     private let onResult: ((CommunityCreatorResult) -> Void)?
 
     @State private var project: EditProject?
     @State private var sourceAsset: RecordingAsset?
+    @State private var sessionAnalysis: SessionAnalysis?
     @State private var selectedClipID: UUID?
     @State private var coverImageItem: PhotosPickerItem?
     @State private var publishDraft: CommunityComposerDraftForm?
+    @State private var publishPrefill: CommunityHighlightPrefill?
     @State private var queue = CreatorStudioRenderQueue.shared
     @State private var loadError: String?
 
     init(
         entry: CreatorStudioEntry,
         repository: EditProjectRepository = EditProjectRepository(),
+        analysisReader: any SessionAnalysisReading = LocalSessionAnalysisReader(),
         onResult: ((CommunityCreatorResult) -> Void)? = nil
     ) {
         self.entry = entry
         self.repository = repository
+        self.analysisReader = analysisReader
         self.onResult = onResult
     }
 
@@ -163,11 +168,21 @@ struct CreatorStudioView: View {
         }
         .sheet(isPresented: Binding(
             get: { publishDraft != nil },
-            set: { if !$0 { publishDraft = nil } }
+            set: {
+                if !$0 {
+                    publishDraft = nil
+                    publishPrefill = nil
+                }
+            }
         )) {
             if let publishDraft {
-                ReferenceCommunityPublishFlow(initialDraft: publishDraft) { _ in
+                ReferenceCommunityPublishFlow(
+                    initialDraft: publishDraft,
+                    initialPrefill: publishPrefill,
+                    analysisReader: analysisReader
+                ) { _ in
                     self.publishDraft = nil
+                    self.publishPrefill = nil
                     dismiss()
                 }
             }
@@ -366,7 +381,10 @@ struct CreatorStudioView: View {
                     .frame(maxWidth: .infinity)
                     .accessibilityIdentifier("kwils.creator.use-rendition")
             } else if project.status == .rendered, project.registeredPlaybackAssetId != nil {
-                Button("继续填写并发布") { publishDraft = makePublishDraft(project, sourceAsset: sourceAsset) }
+                Button("继续填写并发布") {
+                    publishPrefill = currentPrefill(project, sourceAsset: sourceAsset)
+                    publishDraft = makePublishDraft(project, sourceAsset: sourceAsset)
+                }
                     .buttonStyle(.borderedProminent)
                     .tint(ReferenceDesign.ink)
                     .frame(maxWidth: .infinity)
@@ -414,9 +432,22 @@ struct CreatorStudioView: View {
 
     private var matchEnabledBinding: Binding<Bool> {
         Binding(get: { project?.scoreOverlay != nil }, set: { enabled in
-            project?.scoreOverlay = enabled
-                ? MatchOverlay(score: ScoreOverlay(homeScore: 0, awayScore: 0), venue: nil, date: nil, playerNames: [])
-                : nil
+            guard enabled else {
+                project?.scoreOverlay = nil
+                return
+            }
+            let prefill: CommunityHighlightPrefill?
+            if let currentProject = project, let currentAsset = sourceAsset {
+                prefill = currentPrefill(currentProject, sourceAsset: currentAsset)
+            } else {
+                prefill = nil
+            }
+            project?.scoreOverlay = MatchOverlay(
+                score: prefill?.matchOverlayScore ?? ScoreOverlay(homeScore: 0, awayScore: 0),
+                venue: prefill?.suggestedLocation,
+                date: nil,
+                playerNames: []
+            )
         })
     }
 
@@ -495,15 +526,24 @@ struct CreatorStudioView: View {
         queue.start(project: project, assets: assets, mediaStore: media, repository: repository)
     }
 
+    private func currentPrefill(_ project: EditProject, sourceAsset: RecordingAsset) -> CommunityHighlightPrefill {
+        let input = CommunityHighlightPrefillInput.from(
+            asset: sourceAsset,
+            analysis: sessionAnalysis,
+            project: project
+        )
+        return CommunityHighlightPrefillBuilder.build(input)
+    }
+
     private func makePublishDraft(_ project: EditProject, sourceAsset: RecordingAsset) -> CommunityComposerDraftForm? {
         guard let reference = makeMediaReference(project, sourceAsset: sourceAsset),
               let localPath = reference.localPath else { return nil }
-        return CommunityComposerDraftForm(
-            type: project.sourceHighlightId == nil ? .video : .highlight,
-            title: project.timeline.name,
-            body: "",
-            tags: project.sourceHighlightId == nil ? ["羽毛球"] : ["高光", "羽毛球"],
-            location: sourceAsset.courtName,
+        let prefill = currentPrefill(project, sourceAsset: sourceAsset)
+        let explicitType: CommunityContentType = (project.sourceHighlightId != nil || sourceAsset.captureMode == .highlight)
+            ? .highlight
+            : .video
+        return prefill.makeDraftForm(
+            type: explicitType,
             videoPath: localPath,
             visibility: .private,
             mediaReference: reference
@@ -534,7 +574,16 @@ struct CreatorStudioView: View {
             return
         }
         sourceAsset = resolved.asset
-        if var existing = await repository.latest(sourceAssetID: resolved.asset.id, sourceHighlightID: resolved.highlightID) {
+        let reader = analysisReader
+        let targetAsset = resolved.asset
+        async let analysisLookup = reader.loadAnalysis(for: targetAsset)
+        let existingProject = await repository.latest(sourceAssetID: targetAsset.id, sourceHighlightID: resolved.highlightID)
+        if case .loaded(let loadedAnalysis, _) = await analysisLookup {
+            sessionAnalysis = loadedAnalysis
+        } else {
+            sessionAnalysis = nil
+        }
+        if var existing = existingProject {
             if existing.status == .rendering && !queue.isRendering(existing.id) {
                 existing.status = .failed
                 existing.errorMessage = "上次渲染在 App 退出时中断，草稿已恢复，可重新渲染。"
