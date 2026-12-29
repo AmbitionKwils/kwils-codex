@@ -26,16 +26,45 @@ final class KwilsPlayerModel {
     var loopA: TimeInterval?
     var loopB: TimeInterval?
 
+    // 记分事件时间轴（只读消费 SessionAnalysis）
+    private(set) var scoreTimelineState: ReplayScoreTimelineLoadState = .loading
+
+    var scoreTimeline: ReplayScoreTimeline? {
+        if case .loaded(let timeline) = scoreTimelineState, !timeline.isEmpty {
+            return timeline
+        }
+        return nil
+    }
+
+    var activeScoreItem: ReplayScoreEventItem? {
+        scoreTimeline?.activeItem(at: current)
+    }
+
+    private let analysisReader: any SessionAnalysisReading
+    private var pendingInitialSeekTime: TimeInterval?
     private var timeObserver: Any?
 
-    init(asset: RecordingAsset, sources: [MediaPlaybackSource]) {
+    init(
+        asset: RecordingAsset,
+        sources: [MediaPlaybackSource],
+        initialSeekTime: TimeInterval? = nil,
+        analysisReader: any SessionAnalysisReading = LocalSessionAnalysisReader()
+    ) {
         self.asset = asset
         self.sources = sources
         self.duration = asset.duration
+        self.analysisReader = analysisReader
         let initialSource = sources.first(where: { $0.isDefault }) ?? sources.first
         self.currentSource = initialSource
         self.hasPlayableSource = asset.localURL != nil || initialSource != nil
         configure()
+        if let initialSeekTime {
+            let safeTarget = initialSeekTime.isFinite ? max(0, initialSeekTime) : 0
+            if duration <= 0 {
+                pendingInitialSeekTime = safeTarget
+            }
+            seek(to: safeTarget)
+        }
     }
 
     private func configure() {
@@ -50,7 +79,13 @@ final class KwilsPlayerModel {
                 guard let self else { return }
                 self.current = time.seconds
                 if let b = self.loopB, let a = self.loopA, self.current >= b { self.seek(to: a) }
-                if let d = self.player.currentItem?.duration.seconds, d.isFinite, d > 0 { self.duration = d }
+                if let d = self.player.currentItem?.duration.seconds, d.isFinite, d > 0 {
+                    self.duration = d
+                    if let pendingSeek = self.pendingInitialSeekTime {
+                        self.pendingInitialSeekTime = nil
+                        self.seek(to: pendingSeek)
+                    }
+                }
             }
         }
     }
@@ -68,9 +103,37 @@ final class KwilsPlayerModel {
     }
 
     func seek(to t: TimeInterval) {
-        let clamped = min(max(0, t), max(0, duration))
+        let clamped = ReplayScoreTimelineBuilder.clampedSeekTime(for: t, duration: duration)
         player.seek(to: CMTime(seconds: clamped, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
         current = clamped
+    }
+
+    func loadScoreTimeline() async {
+        scoreTimelineState = .loading
+        let outcome = await analysisReader.loadAnalysis(for: asset)
+        guard !Task.isCancelled else { return }
+        switch outcome {
+        case .loaded(let analysis, _):
+            scoreTimelineState = .loaded(ReplayScoreTimelineBuilder.build(from: analysis))
+        case .missing:
+            scoreTimelineState = .loaded(.empty)
+        case .failed(let error):
+            scoreTimelineState = .failed(error.errorDescription ?? "无法读取本场记分记录，请稍后重试。")
+        }
+    }
+
+    func jumpToScoreEvent(_ item: ReplayScoreEventItem) {
+        seek(to: item.timestampSeconds)
+        if hasPlayableSource, !isPlaying {
+            togglePlay()
+        }
+    }
+
+    func jumpToScoringRun(_ run: ReplayScoringRun) {
+        seek(to: run.startSeconds)
+        if hasPlayableSource, !isPlaying {
+            togglePlay()
+        }
     }
 
     func skip(_ delta: TimeInterval) { seek(to: current + delta) }
@@ -137,8 +200,18 @@ struct KwilsPlayerView: View {
     @State private var showControls = true
     @State private var openEditor = false
 
-    init(asset: RecordingAsset, sources: [MediaPlaybackSource]) {
-        _model = State(initialValue: KwilsPlayerModel(asset: asset, sources: sources))
+    init(
+        asset: RecordingAsset,
+        sources: [MediaPlaybackSource],
+        initialSeekTime: TimeInterval? = nil,
+        analysisReader: any SessionAnalysisReading = LocalSessionAnalysisReader()
+    ) {
+        _model = State(initialValue: KwilsPlayerModel(
+            asset: asset,
+            sources: sources,
+            initialSeekTime: initialSeekTime,
+            analysisReader: analysisReader
+        ))
     }
 
     private var markers: [MediaMarker] { model.asset.markers.sorted { $0.time < $1.time } }
@@ -152,6 +225,7 @@ struct KwilsPlayerView: View {
         .background(Brand.background.ignoresSafeArea())
         .navigationTitle("Kwils 播放器")
         .navigationBarTitleDisplayMode(.inline)
+        .task(id: model.asset.id) { await model.loadScoreTimeline() }
         .onDisappear { model.teardown() }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -177,6 +251,13 @@ struct KwilsPlayerView: View {
                 }
             }
             VStack {
+                if let timeline = model.scoreTimeline {
+                    HStack {
+                        ReplayScoreLiveHUDView(timeline: timeline, activeItem: model.activeScoreItem)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(Space.sm)
+                }
                 Spacer()
                 if showControls { controlBar.transition(.move(edge: .bottom).combined(with: .opacity)) }
             }
@@ -197,6 +278,24 @@ struct KwilsPlayerView: View {
                     ForEach(markers) { m in
                         Circle().fill(color(for: m.kind)).frame(width: 7, height: 7)
                             .offset(x: position(m.time, geo.size.width) - 3.5)
+                    }
+                    if let timeline = model.scoreTimeline {
+                        ForEach(timeline.items) { item in
+                            if let progress = ReplayScoreTimelineBuilder.markerProgress(
+                                for: item.timestampSeconds,
+                                duration: model.duration
+                            ) {
+                                let diameter: CGFloat = item.isCritical ? 8 : 5
+                                Circle()
+                                    .fill(
+                                        item.isCritical
+                                            ? ReplayScoreTagStyle.color(for: item.primaryCriticalTag?.kind ?? .scoringRun)
+                                            : Brand.lime
+                                    )
+                                    .frame(width: diameter, height: diameter)
+                                    .offset(x: geo.size.width * CGFloat(progress) - diameter / 2)
+                            }
+                        }
                     }
                     if let a = model.loopA {
                         Rectangle().fill(Brand.cyanBrand.opacity(0.3))
@@ -245,6 +344,13 @@ struct KwilsPlayerView: View {
                     pipButton
                 }
                 abLoopRow
+                ReplayScoreTimelineSectionView(
+                    state: model.scoreTimelineState,
+                    activeEventID: model.activeScoreItem?.id,
+                    onSelectEvent: { item in model.jumpToScoreEvent(item) },
+                    onSelectRun: { run in model.jumpToScoringRun(run) },
+                    onRetry: { Task { await model.loadScoreTimeline() } }
+                )
                 markerList
             }
             .padding(16)
