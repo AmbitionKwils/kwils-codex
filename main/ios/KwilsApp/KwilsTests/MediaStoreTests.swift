@@ -607,6 +607,18 @@ final class MediaStoreTests: XCTestCase {
         }
         defer { MediaURLProtocolStub.handler = nil }
 
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("kwils-media-remote-termination-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let repository = MediaPersistenceRepository(
+            url: directory.appendingPathComponent("media-state.json"),
+            label: "com.kwils.tests.media.remote-termination.\(UUID().uuidString)"
+        )
+        defer {
+            repository.flush()
+            try? FileManager.default.removeItem(at: directory)
+        }
+
         let client = APIClient(
             baseURL: URL(string: "https://api.kwils.test")!,
             session: URLSession(configuration: configuration),
@@ -616,7 +628,8 @@ final class MediaStoreTests: XCTestCase {
             seedIfEmpty: false,
             uploadAPI: client,
             syncClient: client,
-            monitorConnectivity: false
+            monitorConnectivity: false,
+            persistence: repository
         )
         let asset = store.ingest(recording: MediaDeletionTestFixture.recording())
         let now = Date()
@@ -637,12 +650,11 @@ final class MediaStoreTests: XCTestCase {
 
         let uploadPath = "/media/uploads/\(uploadID)/abort"
         let jobPath = "/api/ai/jobs/\(job.id.uuidString)/cancel"
-        for _ in 0..<100 {
-            if store.auditLog.contains(where: { $0.action == "asset.remote_termination.partial_failure" }) {
-                break
-            }
-            try await Task.sleep(nanoseconds: 10_000_000)
+        let reachedPartialFailure = await waitUntil(timeout: 5) {
+            store.auditLog.contains { $0.action == "asset.remote_termination.partial_failure" }
+                && store.remoteTerminationTasks.first?.state == .partialFailure
         }
+        XCTAssertTrue(reachedPartialFailure, "Timed out waiting for remote termination partial failure state")
 
         XCTAssertEqual(counter.value(uploadPath), 1)
         XCTAssertEqual(counter.value(jobPath), 1)
@@ -665,17 +677,18 @@ final class MediaStoreTests: XCTestCase {
             seedIfEmpty: false,
             uploadAPI: client,
             syncClient: client,
-            monitorConnectivity: false
+            monitorConnectivity: false,
+            persistence: repository
         )
         let restoredTask = try XCTUnwrap(reloaded.remoteTerminationTasks.first)
         XCTAssertEqual(restoredTask.state, .partialFailure)
         XCTAssertEqual(restoredTask.pendingAIJobIDs, [job.id])
 
         reloaded.retryRemoteTermination(restoredTask.id)
-        for _ in 0..<100 {
-            if reloaded.remoteTerminationTasks.first?.state == .completed { break }
-            try await Task.sleep(nanoseconds: 10_000_000)
+        let reachedCompleted = await waitUntil(timeout: 5) {
+            reloaded.remoteTerminationTasks.first?.state == .completed
         }
+        XCTAssertTrue(reachedCompleted, "Timed out waiting for retried remote termination completion")
 
         let completedTask = try XCTUnwrap(reloaded.remoteTerminationTasks.first)
         XCTAssertEqual(completedTask.state, .completed)
@@ -1993,6 +2006,21 @@ final class MediaStoreTests: XCTestCase {
         let activeJob = try XCTUnwrap(store.aiJobs.first { $0.id == activeJobID })
         XCTAssertEqual(activeJob.state, .cancelled)
         XCTAssertEqual(activeJob.progress, 0.55, accuracy: 0.001)
+    }
+
+    private func waitUntil(
+        timeout: TimeInterval = 5,
+        pollIntervalNanoseconds: UInt64 = 10_000_000,
+        condition: @MainActor () -> Bool
+    ) async -> Bool {
+        let deadline = ProcessInfo.processInfo.systemUptime + max(0, timeout)
+        while !condition() {
+            guard !Task.isCancelled, ProcessInfo.processInfo.systemUptime < deadline else {
+                return condition()
+            }
+            try? await Task.sleep(nanoseconds: pollIntervalNanoseconds)
+        }
+        return true
     }
 
     private static func removePersistedMediaState() {
