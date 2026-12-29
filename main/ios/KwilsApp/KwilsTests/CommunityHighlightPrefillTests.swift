@@ -322,7 +322,7 @@ final class CommunityHighlightPrefillTests: XCTestCase {
                 recordingSource: .camera,
                 captureMode: .match,
                 isHighlight: true,
-                clipRange: (latestPointTime - 10)...(latestPointTime + 1),
+                clipRange: (latestPointTime - 5)...(latestPointTime + 6),
                 analysis: makeAnalysis(sessionID: sessionID, scoreline: "21-19, 14-12", events: events)
             )
         )
@@ -829,74 +829,84 @@ final class CommunityHighlightPrefillTests: XCTestCase {
     ) throws {
         var currentHome = engine.snapshot.displayGameScore.home
         var currentAway = engine.snapshot.displayGameScore.away
+        let deuceLine = engine.configuration.scoringPreset.deucePoints
 
-        // 先交替推进至 min(targetHome, targetAway) - 1，保证中途不提前触发局胜
+        func score(_ side: MatchSide) throws {
+            let mutation = try engine.recordPoint(
+                for: side,
+                at: SessionTimelineTimestamp(seconds: cursor),
+                sessionId: sessionID
+            )
+            events.append(try XCTUnwrap(mutation.sessionEvent))
+            switch side {
+            case .home:
+                currentHome += 1
+            case .away:
+                currentAway += 1
+            }
+            cursor += 8
+        }
+
+        if targetHome == targetAway {
+            while currentHome < targetHome || currentAway < targetAway {
+                if currentHome < targetHome {
+                    try score(.home)
+                }
+                if currentAway < targetAway {
+                    try score(.away)
+                }
+            }
+            return
+        }
+
+        if min(targetHome, targetAway) < deuceLine, currentHome == 0, currentAway == 0 {
+            // 非延分局：领先方先建立分差，随后双方一分一分交替推进至目标分，
+            // 既避免中途提前触发 21/15/11 分局胜，也避免局末产生非预期的长连得段。
+            if targetHome > targetAway {
+                let lead = targetHome - targetAway
+                for _ in 0..<lead {
+                    try score(.home)
+                }
+                while currentAway < targetAway {
+                    try score(.away)
+                    try score(.home)
+                }
+            } else {
+                let lead = targetAway - targetHome
+                for _ in 0..<lead {
+                    try score(.away)
+                }
+                while currentHome < targetHome {
+                    try score(.home)
+                    try score(.away)
+                }
+            }
+            return
+        }
+
+        // 延分局或非 0-0 续打通用回退：先交替推进至安全底线，再补齐目标分
         let sharedFloor = max(0, min(targetHome, targetAway) - 1)
         while currentHome < sharedFloor || currentAway < sharedFloor {
             if currentHome < sharedFloor {
-                let mutation = try engine.recordPoint(
-                    for: .home,
-                    at: SessionTimelineTimestamp(seconds: cursor),
-                    sessionId: sessionID
-                )
-                events.append(try XCTUnwrap(mutation.sessionEvent))
-                currentHome += 1
-                cursor += 8
+                try score(.home)
             }
             if currentAway < sharedFloor {
-                let mutation = try engine.recordPoint(
-                    for: .away,
-                    at: SessionTimelineTimestamp(seconds: cursor),
-                    sessionId: sessionID
-                )
-                events.append(try XCTUnwrap(mutation.sessionEvent))
-                currentAway += 1
-                cursor += 8
+                try score(.away)
             }
         }
-
-        // 先把落后方加到目标分，再把领先方加到目标分，避免领先方提前到达 21 分封局
         if targetHome >= targetAway {
             while currentAway < targetAway {
-                let mutation = try engine.recordPoint(
-                    for: .away,
-                    at: SessionTimelineTimestamp(seconds: cursor),
-                    sessionId: sessionID
-                )
-                events.append(try XCTUnwrap(mutation.sessionEvent))
-                currentAway += 1
-                cursor += 8
+                try score(.away)
             }
             while currentHome < targetHome {
-                let mutation = try engine.recordPoint(
-                    for: .home,
-                    at: SessionTimelineTimestamp(seconds: cursor),
-                    sessionId: sessionID
-                )
-                events.append(try XCTUnwrap(mutation.sessionEvent))
-                currentHome += 1
-                cursor += 8
+                try score(.home)
             }
         } else {
             while currentHome < targetHome {
-                let mutation = try engine.recordPoint(
-                    for: .home,
-                    at: SessionTimelineTimestamp(seconds: cursor),
-                    sessionId: sessionID
-                )
-                events.append(try XCTUnwrap(mutation.sessionEvent))
-                currentHome += 1
-                cursor += 8
+                try score(.home)
             }
             while currentAway < targetAway {
-                let mutation = try engine.recordPoint(
-                    for: .away,
-                    at: SessionTimelineTimestamp(seconds: cursor),
-                    sessionId: sessionID
-                )
-                events.append(try XCTUnwrap(mutation.sessionEvent))
-                currentAway += 1
-                cursor += 8
+                try score(.away)
             }
         }
     }
