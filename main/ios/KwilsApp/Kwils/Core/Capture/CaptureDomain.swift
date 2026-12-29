@@ -38,6 +38,28 @@ extension CaptureError: LocalizedError {
             message
         }
     }
+
+    var alertTitle: String {
+        switch self {
+        case .permissionDenied:
+            "需要相机权限"
+        case .storageLow:
+            "存储空间不足"
+        case .thermalWarning:
+            "设备温度过高"
+        default:
+            "录像当前不可用"
+        }
+    }
+}
+
+/// Explicit reason why Kwils or the OS automatically ended an active recording.
+enum CaptureAutoStopReason: String, Codable, Equatable, Sendable {
+    case interruption
+    case thermalCritical
+    case storageLow
+    case storageFull
+    case mediaServicesReset
 }
 
 enum CaptureState: Equatable, Sendable {
@@ -417,39 +439,44 @@ enum CaptureRecordingMetadataBuilder {
     static func build(
         recordingNumber: Int,
         audioStatus: CaptureAudioStatus,
-        markerDescriptions: [String]
+        markerDescriptions: [String],
+        isRecovered: Bool = false
     ) -> CaptureRecordingMetadata {
         let markerNotes = markerDescriptions.isEmpty
             ? nil
             : "录制标记：\(markerDescriptions.joined(separator: "、"))"
+        let recoveryNote = isRecovered ? "异常中断自动恢复" : nil
 
         guard audioStatus.isSilent else {
-            let tags = markerDescriptions.isEmpty
-                ? ["本地", "本机录像"]
-                : ["本地", "本机录像", "\(markerDescriptions.count) 个标记"]
+            var tags = ["本地", "本机录像"]
+            if isRecovered {
+                tags.append("中断恢复")
+            }
+            if !markerDescriptions.isEmpty {
+                tags.append("\(markerDescriptions.count) 个标记")
+            }
+            let notes = [recoveryNote, markerNotes].compactMap { $0 }.joined(separator: "；")
             return CaptureRecordingMetadata(
                 title: nil,
                 tags: tags,
-                reviewNotes: markerNotes ?? ""
+                reviewNotes: notes
             )
         }
 
         let safeNumber = max(1, recordingNumber)
         var tags = ["本地", "本机录像", "无声"]
+        if isRecovered {
+            tags.append("中断恢复")
+        }
         if !markerDescriptions.isEmpty {
             tags.append("\(markerDescriptions.count) 个标记")
         }
         let silentNote = audioStatus.reason?.recordingNoteText ?? "无声录像"
-        let reviewNotes: String
-        if let markerNotes {
-            reviewNotes = "\(silentNote)；\(markerNotes)"
-        } else {
-            reviewNotes = silentNote
-        }
+        let notes = [silentNote, recoveryNote, markerNotes].compactMap { $0 }.joined(separator: "；")
         return CaptureRecordingMetadata(
             title: "Kwils 本地录像 \(safeNumber) · 无声",
             tags: tags,
-            reviewNotes: reviewNotes
+            reviewNotes: notes
         )
     }
 }
@@ -520,6 +547,7 @@ enum CaptureVideoFallbackReason: String, Codable, Equatable, Sendable {
     case resolutionAndFrameRateUnavailable = "target_resolution_and_fps_unavailable"
     case formatConfigurationFailed = "format_configuration_failed"
     case presetFallback = "session_preset_fallback"
+    case thermalThrottled = "thermal_throttled"
 
     var displayText: String {
         switch self {
@@ -533,6 +561,8 @@ enum CaptureVideoFallbackReason: String, Codable, Equatable, Sendable {
             "1080p60 参数应用失败，已自动回退至 30 帧"
         case .presetFallback:
             "未匹配到 60 帧格式，已回退至系统 1080p30 预设"
+        case .thermalThrottled:
+            "设备温度偏高，已自动降帧至 30 帧保护录制"
         }
     }
 
@@ -540,6 +570,8 @@ enum CaptureVideoFallbackReason: String, Codable, Equatable, Sendable {
         switch self {
         case .resolutionUnavailable:
             "规格回退"
+        case .thermalThrottled:
+            "温控降帧"
         default:
             "已回退 30 帧"
         }
@@ -775,5 +807,77 @@ enum CaptureStatusBannerBuilder {
             return "\(base)\(analysisPersistenceMessage)"
         }
         return base
+    }
+
+    static func formatDuration(_ seconds: Int) -> String {
+        let clamped = max(0, seconds)
+        let hours = clamped / 3600
+        let minutes = (clamped % 3600) / 60
+        let remainingSeconds = clamped % 60
+        if hours > 0 {
+            return String(format: "%d:%02d:%02d", hours, minutes, remainingSeconds)
+        }
+        return String(format: "%02d:%02d", minutes, remainingSeconds)
+    }
+
+    static func progressCheckpointLabel(
+        elapsedSeconds: Int,
+        gameTitle: String?,
+        hasActiveScore: Bool
+    ) -> String {
+        let timeText = formatDuration(elapsedSeconds)
+        if hasActiveScore,
+           let trimmedTitle = gameTitle?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !trimmedTitle.isEmpty {
+            return "\(trimmedTitle) \(timeText)"
+        }
+        return timeText
+    }
+
+    static func autoStoppedSavedMessage(
+        reason: CaptureAutoStopReason,
+        progressLabel: String,
+        isSilent: Bool,
+        analysisPersistenceMessage: String?
+    ) -> String {
+        let clipLabel = isSilent ? "无声录像" : "录像"
+        let base: String
+        switch reason {
+        case .storageLow:
+            base = "可用存储即将耗尽，\(clipLabel)已安全保存到 \(progressLabel)，可立即回放。"
+        case .storageFull:
+            base = "存储空间已满，\(clipLabel)已安全保存到 \(progressLabel)，可立即回放。"
+        case .thermalCritical:
+            base = "设备温度过高，\(clipLabel)已安全保存到 \(progressLabel)，请待降温后再继续录制。"
+        case .mediaServicesReset:
+            base = "系统相机服务重置，中断前的\(clipLabel)已安全保存到 \(progressLabel)，可立即回放。"
+        case .interruption:
+            base = "中断前的\(clipLabel)已安全保存到 \(progressLabel)，可立即回放。"
+        }
+        if let analysisPersistenceMessage {
+            return "\(base)\(analysisPersistenceMessage)"
+        }
+        return base
+    }
+
+    static func recoveryBannerMessage(
+        importedCount: Int,
+        latestDurationSeconds: Int,
+        unmergeableCount: Int,
+        emptyCount: Int
+    ) -> String? {
+        if importedCount == 1 {
+            return "已自动恢复上次异常中断的录像（\(formatDuration(latestDurationSeconds))），可直接点击回放查看。"
+        }
+        if importedCount > 1 {
+            return "已自动恢复 \(importedCount) 段异常中断的录像，可直接点击回放查看。"
+        }
+        if unmergeableCount > 0 {
+            return "发现 \(unmergeableCount) 个异常中断的录像会话，部分分段无法自动合并，原始文件已保留在本地。"
+        }
+        if emptyCount > 0 {
+            return "上次录像异常中断，未检测到可恢复的录像分段。"
+        }
+        return nil
     }
 }

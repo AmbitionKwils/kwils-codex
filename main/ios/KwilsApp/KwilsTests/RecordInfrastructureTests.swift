@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import XCTest
 @testable import Kwils
@@ -139,6 +140,145 @@ final class RecordingSessionManagerTests: XCTestCase {
         XCTAssertFalse(manifest.isSilentRecording)
         XCTAssertNil(manifest.audioDegradationReason)
         XCTAssertNil(manifest.videoProfile)
+    }
+
+    func testRecoverySalvagesPlayableWritingSegmentAndUpdatesChecksumAndDuration() async throws {
+        let root = temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let manager = RecordingSessionManager(rootURL: root)
+        let session = try await manager.createSession(primaryCameraId: "camera-1", cameraIds: ["camera-1"])
+        let segmentURL = try await manager.reserveNextSegment(cameraId: "camera-1")
+        try Data("fragmented-mov-bytes".utf8).write(to: segmentURL)
+
+        let relaunched = RecordingSessionManager(
+            rootURL: root,
+            segmentValidator: { _ in RecordingSegmentValidation(isPlayable: true, duration: 18.5) }
+        )
+        let recovered = try await relaunched.recoverInterruptedSessions()
+        let manifest = try await relaunched.loadManifest(sessionID: session.id)
+        let pending = try await relaunched.pendingPlaybackRecoverySessions()
+
+        XCTAssertEqual(recovered.map(\.id), [session.id])
+        XCTAssertEqual(manifest.status, .interrupted)
+        XCTAssertEqual(manifest.localState, .available)
+        XCTAssertEqual(manifest.duration, 18.5, accuracy: 0.001)
+        XCTAssertEqual(manifest.segments.first?.status, .complete)
+        XCTAssertGreaterThan(manifest.segments.first?.fileSize ?? 0, 0)
+        XCTAssertNotNil(manifest.segments.first?.checksum)
+        XCTAssertEqual(pending.map(\.id), [session.id])
+    }
+
+    func testRecoveryMarksUnplayableAndEmptyWritingSegmentsFailedWhileKeepingEarlierComplete() async throws {
+        let root = temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let manager = RecordingSessionManager(rootURL: root)
+        let session = try await manager.createSession(primaryCameraId: "camera-1", cameraIds: ["camera-1"])
+
+        let first = try await manager.reserveNextSegment(cameraId: "camera-1")
+        try Data("first-complete".utf8).write(to: first)
+        try await manager.completeSegment(at: first, duration: 15, succeeded: true)
+
+        let corrupt = try await manager.reserveNextSegment(cameraId: "camera-1")
+        try Data("truncated-header".utf8).write(to: corrupt)
+
+        let empty = try await manager.reserveNextSegment(cameraId: "camera-1")
+        try Data().write(to: empty)
+
+        let relaunched = RecordingSessionManager(
+            rootURL: root,
+            segmentValidator: { _ in .unplayable }
+        )
+        let recovered = try await relaunched.recoverInterruptedSessions()
+        let manifest = try await relaunched.loadManifest(sessionID: session.id)
+
+        XCTAssertEqual(recovered.map(\.id), [session.id])
+        XCTAssertEqual(manifest.status, .interrupted)
+        XCTAssertEqual(manifest.localState, .available)
+        XCTAssertEqual(manifest.segments.map(\.status), [.complete, .failed, .failed])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: first.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: empty.path))
+    }
+
+    func testRecoveryMarksSessionFailedWhenOnlyWritingSegmentIsEmpty() async throws {
+        let root = temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let manager = RecordingSessionManager(rootURL: root)
+        let session = try await manager.createSession(primaryCameraId: "camera-1", cameraIds: ["camera-1"])
+        let empty = try await manager.reserveNextSegment(cameraId: "camera-1")
+        try Data().write(to: empty)
+
+        let relaunched = RecordingSessionManager(
+            rootURL: root,
+            segmentValidator: { _ in .unplayable }
+        )
+        let recovered = try await relaunched.recoverInterruptedSessions()
+        let manifest = try await relaunched.loadManifest(sessionID: session.id)
+        let pending = try await relaunched.pendingPlaybackRecoverySessions()
+
+        XCTAssertEqual(recovered.map(\.id), [session.id])
+        XCTAssertEqual(manifest.status, .interrupted)
+        XCTAssertEqual(manifest.localState, .failed)
+        XCTAssertTrue(pending.isEmpty)
+    }
+
+    func testMarkRecoveredPlaybackIsIdempotentAndClearsPendingRecovery() async throws {
+        let root = temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let manager = RecordingSessionManager(rootURL: root)
+        let session = try await manager.createSession(primaryCameraId: "camera-1", cameraIds: ["camera-1"])
+        let segment = try await manager.reserveNextSegment(cameraId: "camera-1")
+        try Data("recoverable".utf8).write(to: segment)
+        try await manager.completeSegment(at: segment, duration: 12, succeeded: true)
+
+        let relaunched = RecordingSessionManager(rootURL: root)
+        _ = try await relaunched.recoverInterruptedSessions()
+        let beforePending = try await relaunched.pendingPlaybackRecoverySessions()
+        XCTAssertEqual(beforePending.map(\.id), [session.id])
+
+        let export = await relaunched.exportURL(for: session.id)
+        try Data("exported-playback".utf8).write(to: export)
+        let updated = try await relaunched.markRecoveredPlayback(
+            sessionID: session.id,
+            playbackURL: export,
+            duration: 12
+        )
+        let afterPending = try await relaunched.pendingPlaybackRecoverySessions()
+
+        XCTAssertEqual(updated.status, .interrupted)
+        XCTAssertEqual(updated.localState, .available)
+        XCTAssertEqual(updated.playbackURL, export)
+        XCTAssertTrue(afterPending.isEmpty)
+    }
+
+    func testLoadAnalysisReadsPersistedScoreCheckpoint() async throws {
+        let root = temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let manager = RecordingSessionManager(rootURL: root)
+        let session = try await manager.createSession(primaryCameraId: "camera-1", cameraIds: ["camera-1"])
+        let analysis = SessionAnalysis(
+            sessionId: session.id,
+            analysisVersion: "1.0",
+            modelVersions: [:],
+            status: .partial,
+            startedAt: Date(),
+            completedAt: nil,
+            summary: SessionAnalysisSummary(rallyCount: nil, highlightCount: 0, scoreline: "11-8", notes: []),
+            events: [],
+            highlights: [],
+            playerMetrics: [],
+            quality: AnalysisQuality(
+                analyzedDuration: SessionTimelineTimestamp(seconds: 60),
+                coverage: nil,
+                calibrationConfidence: nil,
+                warnings: []
+            )
+        )
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        _ = try await manager.writeAnalysisData(try encoder.encode(analysis), sessionID: session.id)
+
+        let loaded = await manager.loadAnalysis(sessionID: session.id)
+        XCTAssertEqual(loaded?.summary.scoreline, "11-8")
     }
 
     private func temporaryRoot() -> URL {
@@ -323,6 +463,32 @@ final class PreflightServiceTests: XCTestCase {
         XCTAssertFalse(result.canStart)
         XCTAssertEqual(result.blockingIssues, [.permissionDenied])
         XCTAssertTrue(result.isSilentRecording)
+    }
+
+    func testLowStorageBetween500MBAnd1000MBWarnsWithoutBlockingStart() {
+        let storageBytes: Int64 = 750 * 1024 * 1024
+        let result = CapturePreflightService().evaluate(snapshot(availableStorageBytes: storageBytes))
+        XCTAssertTrue(result.canStart)
+        XCTAssertEqual(result.warnings, [.lowStorage(availableBytes: storageBytes)])
+        XCTAssertEqual(result.lowStorageBytes, storageBytes)
+        let banner = result.startBannerMessage()
+        XCTAssertTrue(banner?.contains("750MB") == true)
+        XCTAssertTrue(banner?.contains("200MB") == true)
+    }
+
+    func testThermalCriticalAndLowStorageBlockStartWithSpecificChineseMessages() {
+        let storageBytes: Int64 = 120 * 1024 * 1024
+        let storageResult = CapturePreflightService().evaluate(snapshot(availableStorageBytes: storageBytes))
+        XCTAssertFalse(storageResult.canStart)
+        XCTAssertEqual(storageResult.blockingIssues, [.storageLow])
+        let storageMessage = storageResult.blockingMessage(availableStorageBytes: storageBytes)
+        XCTAssertTrue(storageMessage?.contains("120MB") == true)
+        XCTAssertTrue(storageMessage?.contains("500MB") == true)
+
+        let thermalResult = CapturePreflightService().evaluate(snapshot(thermalState: .critical))
+        XCTAssertFalse(thermalResult.canStart)
+        XCTAssertEqual(thermalResult.blockingIssues, [.thermalWarning])
+        XCTAssertEqual(thermalResult.blockingMessage(), CaptureError.thermalWarning.localizedDescription)
     }
 
     private func snapshot(
@@ -694,5 +860,419 @@ final class DeviceStateTests: XCTestCase {
         let preview = MockRemoteVideoPreview(previewURL: nil)
         XCTAssertTrue(preview.isMock)
         XCTAssertNil(preview.previewURL)
+    }
+}
+
+final class CaptureResiliencePolicyTests: XCTestCase {
+    func testStoragePolicyThresholdsAndTransitionsAvoidRepeatedBanners() {
+        let policy = CaptureStoragePolicy.default
+        let mb: Int64 = 1024 * 1024
+
+        // Idle thresholds (500MB block / 1000MB warn)
+        XCTAssertEqual(policy.level(for: 499 * mb, isRecording: false), .critical)
+        XCTAssertEqual(policy.level(for: 500 * mb, isRecording: false), .warning)
+        XCTAssertEqual(policy.level(for: 999 * mb, isRecording: false), .warning)
+        XCTAssertEqual(policy.level(for: 1000 * mb, isRecording: false), .healthy)
+
+        // In-recording thresholds (200MB critical / 1024MB warn)
+        XCTAssertEqual(policy.level(for: 199 * mb, isRecording: true), .critical)
+        XCTAssertEqual(policy.level(for: 200 * mb, isRecording: true), .warning)
+        XCTAssertEqual(policy.level(for: 1023 * mb, isRecording: true), .warning)
+        XCTAssertEqual(policy.level(for: 1024 * mb, isRecording: true), .healthy)
+
+        // State progression during recording
+        let healthy = policy.evaluateInRecording(availableBytes: 2048 * mb, previousLevel: .healthy)
+        XCTAssertEqual(healthy.level, .healthy)
+        XCTAssertEqual(healthy.action, .none)
+
+        let firstWarn = policy.evaluateInRecording(availableBytes: 800 * mb, previousLevel: .healthy)
+        XCTAssertEqual(firstWarn.level, .warning)
+        if case .warn(let bytes, let message) = firstWarn.action {
+            XCTAssertEqual(bytes, 800 * mb)
+            XCTAssertTrue(message.contains("800MB"))
+            XCTAssertTrue(message.contains("200MB"))
+        } else {
+            XCTFail("Expected warning action when crossing below 1GB")
+        }
+
+        let repeatedWarn = policy.evaluateInRecording(availableBytes: 650 * mb, previousLevel: .warning)
+        XCTAssertEqual(repeatedWarn.level, .warning)
+        XCTAssertEqual(repeatedWarn.action, .none)
+
+        let firstCritical = policy.evaluateInRecording(availableBytes: 180 * mb, previousLevel: .warning)
+        XCTAssertEqual(firstCritical.level, .critical)
+        if case .safeStop(let bytes, let message) = firstCritical.action {
+            XCTAssertEqual(bytes, 180 * mb)
+            XCTAssertTrue(message.contains("180MB"))
+        } else {
+            XCTFail("Expected safeStop when crossing below 200MB")
+        }
+
+        let repeatedCritical = policy.evaluateInRecording(availableBytes: 150 * mb, previousLevel: .critical)
+        XCTAssertEqual(repeatedCritical.level, .critical)
+        XCTAssertEqual(repeatedCritical.action, .none)
+
+        // Negative bytes clamped safely
+        let negative = policy.evaluateInRecording(availableBytes: -42, previousLevel: .healthy)
+        XCTAssertEqual(negative.level, .critical)
+        if case .safeStop(let bytes, _) = negative.action {
+            XCTAssertEqual(bytes, 0)
+        } else {
+            XCTFail("Negative available bytes should clamp to 0 and safeStop")
+        }
+
+        // Sampling interval and formatting
+        XCTAssertFalse(policy.shouldSampleStorage(elapsedSeconds: 0))
+        XCTAssertFalse(policy.shouldSampleStorage(elapsedSeconds: 4))
+        XCTAssertTrue(policy.shouldSampleStorage(elapsedSeconds: 5))
+        XCTAssertTrue(policy.shouldSampleStorage(elapsedSeconds: 60))
+        XCTAssertEqual(CaptureStoragePolicy.formatStorage(0), "0MB")
+        XCTAssertEqual(CaptureStoragePolicy.formatStorage(200 * mb), "200MB")
+        XCTAssertEqual(CaptureStoragePolicy.formatStorage(1024 * mb), "1.0GB")
+        XCTAssertEqual(CaptureStoragePolicy.formatStorage(2560 * mb), "2.5GB")
+    }
+
+    func testThermalProtectionPolicyStepsDownOnSeriousSafeStopsOnCriticalAndRestoresOnlyWhenIdle() {
+        let policy = CaptureThermalProtectionPolicy.default
+
+        let stepDown = policy.evaluate(
+            thermalState: .serious,
+            isCaptureActive: true,
+            currentActualFPS: 60,
+            preferredFPS: 60,
+            isThermalDegraded: false,
+            hasWarnedSeriousInSession: false
+        )
+        if case .degradeFrameRate(let fps, let message) = stepDown {
+            XCTAssertEqual(fps, 30)
+            XCTAssertTrue(message.contains("30"))
+        } else {
+            XCTFail("Expected 60 -> 30fps step-down on serious thermal pressure")
+        }
+
+        // Once degraded in-session, repeated serious notifications should not spam.
+        XCTAssertEqual(
+            policy.evaluate(
+                thermalState: .serious,
+                isCaptureActive: true,
+                currentActualFPS: 30,
+                preferredFPS: 60,
+                isThermalDegraded: true,
+                hasWarnedSeriousInSession: true
+            ),
+            .none
+        )
+
+        // Already running 30fps before thermal rose: warn once without changing FPS.
+        let warnOnly = policy.evaluate(
+            thermalState: .serious,
+            isCaptureActive: true,
+            currentActualFPS: 30,
+            preferredFPS: 60,
+            isThermalDegraded: false,
+            hasWarnedSeriousInSession: false
+        )
+        if case .notifySeriousWithoutFPSChange(let message) = warnOnly {
+            XCTAssertTrue(message.contains("30"))
+        } else {
+            XCTFail("Expected warning without FPS mutation when already at 30fps")
+        }
+
+        // Never step back up to 60fps mid-recording even if thermal drops to nominal.
+        XCTAssertEqual(
+            policy.evaluate(
+                thermalState: .nominal,
+                isCaptureActive: true,
+                currentActualFPS: 30,
+                preferredFPS: 60,
+                isThermalDegraded: true,
+                hasWarnedSeriousInSession: true
+            ),
+            .none
+        )
+
+        // Critical while recording triggers safe-stop; idle critical is handled by preflight.
+        if case .safeStop(let message) = policy.evaluate(
+            thermalState: .critical,
+            isCaptureActive: true,
+            currentActualFPS: 30,
+            preferredFPS: 60,
+            isThermalDegraded: true,
+            hasWarnedSeriousInSession: true
+        ) {
+            XCTAssertTrue(message.contains("温度过高"))
+        } else {
+            XCTFail("Expected safeStop on critical thermal state during recording")
+        }
+        XCTAssertEqual(
+            policy.evaluate(
+                thermalState: .critical,
+                isCaptureActive: false,
+                currentActualFPS: 30,
+                preferredFPS: 60,
+                isThermalDegraded: true,
+                hasWarnedSeriousInSession: false
+            ),
+            .none
+        )
+
+        // Cooling down while idle restores 60fps.
+        if case .restoreFrameRate(let fps, let message) = policy.evaluate(
+            thermalState: .fair,
+            isCaptureActive: false,
+            currentActualFPS: 30,
+            preferredFPS: 60,
+            isThermalDegraded: true,
+            hasWarnedSeriousInSession: false
+        ) {
+            XCTAssertEqual(fps, 60)
+            XCTAssertTrue(message.contains("60"))
+        } else {
+            XCTFail("Expected restoreFrameRate when cooling to fair while idle")
+        }
+    }
+
+    func testInterruptionRecoveryMachineDefersRecoveryUntilSaveCompletes() {
+        var machine = CaptureInterruptionRecoveryMachine()
+        let healthyStorage = CapturePreflightService.minimumFreeSpaceBytes * 4
+
+        let beginDecision = machine.handleInterruptionBegan(
+            reason: .audioSessionInterrupted,
+            isCaptureActive: true,
+            currentState: .recording
+        )
+        if case .endActiveCapture(let error, let stopReason, _) = beginDecision {
+            XCTAssertEqual(error, .sessionInterrupted)
+            XCTAssertEqual(stopReason, .interruption)
+        } else {
+            XCTFail("Expected endActiveCapture when interrupted while recording")
+        }
+
+        // Interruption ends while merge/save is still in flight.
+        let deferred = machine.handleRecoverySignal(
+            isForegroundReturn: false,
+            currentState: .interrupted,
+            awaitingSave: true,
+            thermalState: .nominal,
+            availableStorageBytes: healthyStorage
+        )
+        XCTAssertEqual(deferred, .deferRecoveryUntilSaveCompletes)
+        XCTAssertTrue(machine.pendingRecoveryAfterSave)
+
+        // Once save finishes, machine automatically recovers preview.
+        let afterSave = machine.handleAutoStopSaveCompleted(
+            thermalState: .nominal,
+            availableStorageBytes: healthyStorage
+        )
+        XCTAssertEqual(afterSave, .restartPreviewSession(bannerMessage: nil))
+    }
+
+    func testInterruptionRecoveryMachineBlocksAutoRecoveryWhileThermalCriticalOrStorageLow() {
+        var thermalMachine = CaptureInterruptionRecoveryMachine()
+        thermalMachine.noteProtectionAutoStop(.thermalCritical)
+        let stillHot = thermalMachine.handleRecoverySignal(
+            isForegroundReturn: true,
+            currentState: .interrupted,
+            awaitingSave: false,
+            thermalState: .critical,
+            availableStorageBytes: CapturePreflightService.minimumFreeSpaceBytes * 4
+        )
+        if case .updateBannerOnly(let message) = stillHot {
+            XCTAssertTrue(message.contains("温度仍过高"))
+        } else {
+            XCTFail("Must not auto-recover while thermal is still critical")
+        }
+
+        var storageMachine = CaptureInterruptionRecoveryMachine()
+        storageMachine.noteProtectionAutoStop(.storageLow)
+        let stillLow = storageMachine.handleRecoverySignal(
+            isForegroundReturn: true,
+            currentState: .interrupted,
+            awaitingSave: false,
+            thermalState: .nominal,
+            availableStorageBytes: 150 * 1024 * 1024
+        )
+        if case .updateBannerOnly(let message) = stillLow {
+            XCTAssertTrue(message.contains("500MB"))
+        } else {
+            XCTFail("Must not auto-recover while storage is still below 500MB")
+        }
+
+        let freed = storageMachine.handleRecoverySignal(
+            isForegroundReturn: true,
+            currentState: .interrupted,
+            awaitingSave: false,
+            thermalState: .nominal,
+            availableStorageBytes: 2 * 1024 * 1024 * 1024
+        )
+        if case .restartPreviewSession = freed {
+            // Expected recovery once storage is freed.
+        } else {
+            XCTFail("Expected preview recovery once storage exceeds 500MB")
+        }
+    }
+
+    func testInterruptionRecoveryMachineBoundsIdleRuntimeErrorRetriesAndHandlesMediaReset() {
+        var machine = CaptureInterruptionRecoveryMachine(maxConsecutiveRuntimeRecoveryAttempts: 2)
+
+        let first = machine.handleRuntimeError(
+            message: "临时错误",
+            isMediaServicesReset: false,
+            isCaptureActive: false,
+            currentState: .ready
+        )
+        if case .restartPreviewSession = first {} else {
+            XCTFail("First idle runtime error should attempt preview restart")
+        }
+
+        let second = machine.handleRuntimeError(
+            message: "临时错误",
+            isMediaServicesReset: false,
+            isCaptureActive: false,
+            currentState: .ready
+        )
+        if case .reconfigureCamera = second {} else {
+            XCTFail("Second idle runtime error should reconfigure camera")
+        }
+
+        let third = machine.handleRuntimeError(
+            message: "临时错误",
+            isMediaServicesReset: false,
+            isCaptureActive: false,
+            currentState: .ready
+        )
+        if case .showUnrecoverableFailure(let error, let message) = third {
+            XCTAssertEqual(error, .configurationFailed)
+            XCTAssertTrue(message.contains("重新准备"))
+        } else {
+            XCTFail("Third consecutive idle runtime error should surface honest failure")
+        }
+
+        machine.noteCameraReady()
+        XCTAssertEqual(machine.consecutiveRuntimeRecoveryAttempts, 0)
+
+        // Media services reset during active capture ends capture and requires reconfigure after save.
+        let resetDuringRec = machine.handleRuntimeError(
+            message: "",
+            isMediaServicesReset: true,
+            isCaptureActive: true,
+            currentState: .recording
+        )
+        if case .endActiveCapture(_, let reason, _) = resetDuringRec {
+            XCTAssertEqual(reason, .mediaServicesReset)
+        } else {
+            XCTFail("Media services reset during capture must safely end capture")
+        }
+        let postResetSave = machine.handleAutoStopSaveCompleted(
+            thermalState: .nominal,
+            availableStorageBytes: CapturePreflightService.minimumFreeSpaceBytes * 4
+        )
+        XCTAssertEqual(postResetSave, .reconfigureCamera(bannerMessage: nil))
+    }
+
+    func testInterruptionReasonMappingAndRuntimeErrorClassification() {
+        XCTAssertEqual(
+            CaptureInterruptionHandler.interruptionReason(from: AVCaptureSession.InterruptionReason.audioDeviceInUseByAnotherClient.rawValue),
+            .audioInUseByAnotherClient
+        )
+        XCTAssertEqual(
+            CaptureInterruptionHandler.interruptionReason(from: AVCaptureSession.InterruptionReason.videoDeviceInUseByAnotherClient.rawValue),
+            .videoInUseByAnotherClient
+        )
+        XCTAssertEqual(
+            CaptureInterruptionHandler.interruptionReason(from: AVCaptureSession.InterruptionReason.videoDeviceNotAvailableInBackground.rawValue),
+            .backgrounded
+        )
+        XCTAssertEqual(
+            CaptureInterruptionHandler.interruptionReason(from: AVCaptureSession.InterruptionReason.videoDeviceNotAvailableWithMultipleForegroundApps.rawValue),
+            .multipleForegroundApps
+        )
+        XCTAssertEqual(
+            CaptureInterruptionHandler.interruptionReason(from: AVCaptureSession.InterruptionReason.videoDeviceNotAvailableDueToSystemPressure.rawValue),
+            .systemPressure
+        )
+        XCTAssertEqual(CaptureInterruptionHandler.interruptionReason(from: 9999), .unknown)
+
+        XCTAssertEqual(
+            CaptureInterruptionHandler.classifyRuntimeErrorCode(.mediaServicesWereReset, localizedDescription: nil),
+            .mediaServicesReset
+        )
+        XCTAssertEqual(
+            CaptureInterruptionHandler.classifyRuntimeErrorCode(.sessionNotRunning, localizedDescription: "会话未运行"),
+            .runtimeError(message: "会话未运行")
+        )
+    }
+
+    func testProgressCheckpointAutoStopAndRecoveryBannerCopy() {
+        let scoredProgress = CaptureStatusBannerBuilder.progressCheckpointLabel(
+            elapsedSeconds: 1125,
+            gameTitle: "第 2 局",
+            hasActiveScore: true
+        )
+        XCTAssertEqual(scoredProgress, "第 2 局 18:45")
+        let storageSaved = CaptureStatusBannerBuilder.autoStoppedSavedMessage(
+            reason: .storageLow,
+            progressLabel: scoredProgress,
+            isSilent: false,
+            analysisPersistenceMessage: nil
+        )
+        XCTAssertEqual(storageSaved, "可用存储即将耗尽，录像已安全保存到 第 2 局 18:45，可立即回放。")
+
+        let hourProgress = CaptureStatusBannerBuilder.progressCheckpointLabel(
+            elapsedSeconds: 3665,
+            gameTitle: "第 1 局",
+            hasActiveScore: false
+        )
+        XCTAssertEqual(hourProgress, "1:01:05")
+        let thermalSaved = CaptureStatusBannerBuilder.autoStoppedSavedMessage(
+            reason: .thermalCritical,
+            progressLabel: hourProgress,
+            isSilent: true,
+            analysisPersistenceMessage: nil
+        )
+        XCTAssertEqual(thermalSaved, "设备温度过高，无声录像已安全保存到 1:01:05，请待降温后再继续录制。")
+
+        let recoveredSilentMeta = CaptureRecordingMetadataBuilder.build(
+            recordingNumber: 2,
+            audioStatus: .silent(.permissionDenied),
+            markerDescriptions: [],
+            isRecovered: true
+        )
+        XCTAssertEqual(recoveredSilentMeta.tags, ["本地", "本机录像", "无声", "中断恢复"])
+        XCTAssertTrue(recoveredSilentMeta.reviewNotes.contains("异常中断自动恢复"))
+
+        XCTAssertEqual(
+            CaptureStatusBannerBuilder.recoveryBannerMessage(
+                importedCount: 1,
+                latestDurationSeconds: 75,
+                unmergeableCount: 0,
+                emptyCount: 0
+            ),
+            "已自动恢复上次异常中断的录像（01:15），可直接点击回放查看。"
+        )
+        XCTAssertTrue(
+            CaptureStatusBannerBuilder.recoveryBannerMessage(
+                importedCount: 0,
+                latestDurationSeconds: 0,
+                unmergeableCount: 1,
+                emptyCount: 0
+            )?.contains("原始文件已保留在本地") == true
+        )
+        XCTAssertTrue(
+            CaptureStatusBannerBuilder.recoveryBannerMessage(
+                importedCount: 0,
+                latestDurationSeconds: 0,
+                unmergeableCount: 0,
+                emptyCount: 1
+            )?.contains("未检测到可恢复") == true
+        )
+        XCTAssertNil(
+            CaptureStatusBannerBuilder.recoveryBannerMessage(
+                importedCount: 0,
+                latestDurationSeconds: 0,
+                unmergeableCount: 0,
+                emptyCount: 0
+            )
+        )
     }
 }

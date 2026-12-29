@@ -1,5 +1,15 @@
+import AVFoundation
 import CryptoKit
 import Foundation
+
+struct RecordingSegmentValidation: Equatable, Sendable {
+    let isPlayable: Bool
+    let duration: TimeInterval
+
+    static let unplayable = RecordingSegmentValidation(isPlayable: false, duration: 0)
+}
+
+typealias RecordingSegmentValidator = @Sendable (URL) async -> RecordingSegmentValidation
 
 enum RecordSessionStatus: String, Codable, Sendable {
     case preparing
@@ -90,19 +100,24 @@ actor RecordingSessionManager {
     private let fileManager: FileManager
     private let rootURL: URL
     private let now: @Sendable () -> Date
+    private let segmentValidator: RecordingSegmentValidator
     private var activeSession: RecordingSessionManifest?
 
     init(
         rootURL: URL? = nil,
         fileManager: FileManager = .default,
-        now: @escaping @Sendable () -> Date = { Date() }
+        now: @escaping @Sendable () -> Date = { Date() },
+        segmentValidator: @escaping RecordingSegmentValidator = {
+            await RecordingSessionManager.defaultSegmentValidator(for: $0)
+        }
     ) {
         self.fileManager = fileManager
         self.rootURL = rootURL ?? Self.defaultRootURL(fileManager: fileManager)
         self.now = now
+        self.segmentValidator = segmentValidator
     }
 
-    func recoverInterruptedSessions() throws -> [RecordingSessionManifest] {
+    func recoverInterruptedSessions() async throws -> [RecordingSessionManifest] {
         try fileManager.createDirectory(at: rootURL, withIntermediateDirectories: true)
         let directories = try fileManager.contentsOfDirectory(
             at: rootURL,
@@ -113,16 +128,88 @@ actor RecordingSessionManager {
         for directory in directories {
             let manifestURL = directory.appendingPathComponent("manifest.json")
             guard var manifest = try? readManifest(at: manifestURL) else { continue }
-            guard manifest.status == .recording || manifest.status == .finishing || manifest.status == .paused else {
+            guard
+                manifest.status == .preparing
+                || manifest.status == .recording
+                || manifest.status == .finishing
+                || manifest.status == .paused
+            else {
                 continue
             }
+            for index in manifest.segments.indices {
+                var segment = manifest.segments[index]
+                switch segment.status {
+                case .complete:
+                    if !fileManager.fileExists(atPath: segment.fileURL.path) {
+                        segment.status = .failed
+                        segment.fileSize = 0
+                        segment.checksum = nil
+                    }
+                case .writing:
+                    let exists = fileManager.fileExists(atPath: segment.fileURL.path)
+                    let fileSize = exists
+                        ? ((try? fileManager.attributesOfItem(atPath: segment.fileURL.path)[.size] as? NSNumber)?.int64Value ?? 0)
+                        : 0
+                    if exists && fileSize > 0 {
+                        let validation = await segmentValidator(segment.fileURL)
+                        if validation.isPlayable {
+                            segment.status = .complete
+                            segment.fileSize = fileSize
+                            segment.duration = max(segment.duration, max(0, validation.duration))
+                            segment.checksum = try? checksum(for: segment.fileURL)
+                        } else {
+                            segment.status = .failed
+                            segment.fileSize = fileSize
+                            segment.checksum = nil
+                        }
+                    } else {
+                        segment.status = .failed
+                        segment.fileSize = 0
+                        segment.checksum = nil
+                        if exists {
+                            try? fileManager.removeItem(at: segment.fileURL)
+                        }
+                    }
+                case .failed:
+                    break
+                }
+                manifest.segments[index] = segment
+            }
+            let completedDuration = manifest.segments
+                .filter { $0.status == .complete }
+                .reduce(0.0) { $0 + max(0, $1.duration) }
+            if manifest.duration <= 0, completedDuration > 0 {
+                manifest.duration = completedDuration
+            }
             manifest.status = .interrupted
-            manifest.endedAt = now()
+            manifest.endedAt = manifest.endedAt ?? now()
             manifest.localState = manifest.segments.contains(where: { $0.status == .complete }) ? .available : .failed
             try writeManifest(manifest)
             recovered.append(manifest)
         }
-        return recovered
+        return recovered.sorted { $0.createdAt < $1.createdAt }
+    }
+
+    func pendingPlaybackRecoverySessions() throws -> [RecordingSessionManifest] {
+        try fileManager.createDirectory(at: rootURL, withIntermediateDirectories: true)
+        let directories = try fileManager.contentsOfDirectory(
+            at: rootURL,
+            includingPropertiesForKeys: [.isDirectoryKey],
+            options: [.skipsHiddenFiles]
+        )
+        var pending: [RecordingSessionManifest] = []
+        for directory in directories {
+            let manifestURL = directory.appendingPathComponent("manifest.json")
+            guard let manifest = try? readManifest(at: manifestURL) else { continue }
+            guard
+                manifest.status == .interrupted,
+                manifest.localState == .available,
+                manifest.playbackURL == nil,
+                manifest.segments.contains(where: { $0.status == .complete && fileManager.fileExists(atPath: $0.fileURL.path) })
+            else { continue }
+            pending.append(manifest)
+        }
+        return pending.sorted { $0.createdAt < $1.createdAt }
     }
 
     func createSession(
@@ -228,9 +315,35 @@ actor RecordingSessionManager {
 
     func exportURL() throws -> URL {
         guard let session = activeSession else { throw SessionError.noActiveSession }
-        return sessionDirectoryURL(session.id)
+        return exportURL(for: session.id)
+    }
+
+    func exportURL(for sessionID: UUID) -> URL {
+        sessionDirectoryURL(sessionID)
             .appendingPathComponent("exports", isDirectory: true)
             .appendingPathComponent("primary.mov")
+    }
+
+    func markRecoveredPlayback(
+        sessionID: UUID,
+        playbackURL: URL,
+        duration: TimeInterval
+    ) throws -> RecordingSessionManifest {
+        guard
+            fileManager.fileExists(atPath: playbackURL.path),
+            let size = try fileManager.attributesOfItem(atPath: playbackURL.path)[.size] as? NSNumber,
+            size.int64Value > 0
+        else {
+            throw SessionError.invalidPlaybackFile(playbackURL)
+        }
+        var manifest = try loadManifest(sessionID: sessionID)
+        manifest.status = .interrupted
+        manifest.endedAt = manifest.endedAt ?? now()
+        manifest.duration = max(manifest.duration, max(0, duration))
+        manifest.localState = .available
+        manifest.playbackURL = playbackURL
+        try writeManifest(manifest)
+        return manifest
     }
 
     func markSaved(playbackURL: URL, duration: TimeInterval, highlights: [Int]) throws -> RecordingSessionManifest {
@@ -298,6 +411,37 @@ actor RecordingSessionManager {
         sessionDirectoryURL(sessionID)
             .appendingPathComponent("metadata", isDirectory: true)
             .appendingPathComponent("analysis.json")
+    }
+
+    func loadAnalysis(sessionID: UUID) -> SessionAnalysis? {
+        let url = analysisURL(sessionID: sessionID)
+        guard fileManager.fileExists(atPath: url.path), let data = try? Data(contentsOf: url) else {
+            return nil
+        }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return try? decoder.decode(SessionAnalysis.self, from: data)
+    }
+
+    nonisolated static func defaultSegmentValidator(for url: URL) async -> RecordingSegmentValidation {
+        guard
+            FileManager.default.fileExists(atPath: url.path),
+            let size = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? NSNumber)?.int64Value,
+            size > 0
+        else {
+            return .unplayable
+        }
+        let asset = AVURLAsset(url: url)
+        do {
+            let duration = try await asset.load(.duration)
+            let videoTracks = try await asset.loadTracks(withMediaType: .video)
+            guard duration.isNumeric, duration.seconds > 0, !videoTracks.isEmpty else {
+                return .unplayable
+            }
+            return RecordingSegmentValidation(isPlayable: true, duration: duration.seconds)
+        } catch {
+            return .unplayable
+        }
     }
 
     private func updateActiveStatus(_ status: RecordSessionStatus) throws {
