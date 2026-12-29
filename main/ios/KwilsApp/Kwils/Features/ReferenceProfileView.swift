@@ -415,8 +415,12 @@ private enum ProfileRoute: Hashable, Identifiable {
 
 struct ReferenceProfileView: View {
     @Environment(AppStore.self) private var store
+    @Environment(MediaStore.self) private var media
     @State private var route: ProfileRoute?
     @State private var phase3 = ProfilePhase3ViewModel()
+    @State private var careerSnapshot: ProfileCareerSnapshot = .empty
+    @State private var isCareerLoading = false
+    private let careerLoader = ProfileCareerLocalLoader()
 
     let openRecord: () -> Void
     let openCommunity: () -> Void
@@ -429,6 +433,9 @@ struct ReferenceProfileView: View {
     private var identity: ProfileIdentitySnapshot { .resolve(store: store) }
     private var activeDeviceCount: Int {
         phase3.deviceBindings.filter { $0.status != .revoked }.count
+    }
+    private var careerRefreshToken: ProfileCareerRefreshToken {
+        .make(recordings: store.recordings, assets: media.assets)
     }
 
     var body: some View {
@@ -466,7 +473,20 @@ struct ReferenceProfileView: View {
             case .cloud:
                 ProfileCloudManagementView()
             case .sports:
-                ProfileSportsCenterView(model: phase3, entitlements: store.grantedEntitlements)
+                ProfileSportsCenterView(
+                    model: phase3,
+                    careerSnapshot: careerSnapshot,
+                    isCareerLoading: isCareerLoading || phase3.isLoading,
+                    isAuthenticated: store.isAuthenticated,
+                    onReloadCareer: {
+                        Task {
+                            await reloadLocalCareerSnapshot()
+                            if store.isAuthenticated {
+                                await phase3.refreshSports(range: phase3.selectedRange)
+                            }
+                        }
+                    }
+                )
             case .devices:
                 ProfileDevicesView(model: phase3)
             case .privacyData:
@@ -476,6 +496,25 @@ struct ReferenceProfileView: View {
             }
         }
         .task { await bootstrapProfile() }
+        .task(id: careerRefreshToken) { await reloadLocalCareerSnapshot() }
+    }
+
+    @MainActor
+    private func reloadLocalCareerSnapshot() async {
+        let candidates = ProfileCareerInputCollector.collectCandidates(
+            recordings: store.recordings,
+            assets: media.assets
+        )
+        guard !candidates.isEmpty else {
+            careerSnapshot = .empty
+            isCareerLoading = false
+            return
+        }
+        isCareerLoading = true
+        let loaded = await careerLoader.loadSnapshot(candidates: candidates)
+        guard !Task.isCancelled else { return }
+        careerSnapshot = loaded
+        isCareerLoading = false
     }
 
     @MainActor
@@ -645,33 +684,12 @@ struct ReferenceProfileView: View {
 
     private var sportsCenterCard: some View {
         Button { route = .sports } label: {
-            ReferenceCard {
-                HStack(spacing: 14) {
-                    Image(systemName: "chart.xyaxis.line")
-                        .font(.system(size: 20, weight: .bold))
-                        .foregroundStyle(ReferenceDesign.ink)
-                        .frame(width: 46, height: 46)
-                        .background(ReferenceDesign.lime.opacity(0.2), in: RoundedRectangle(cornerRadius: 13))
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("运动数据中心")
-                            .font(.system(size: 17, weight: .bold))
-                        if let summary = phase3.sportsSummary, !summary.isEmpty {
-                            Text("\(summary.sessionCount) 次训练 · \(ProfileDurationText.make(summary.totalDuration)) · \(summary.highlightCount) 个精彩")
-                                .font(.system(size: 12))
-                                .foregroundStyle(ReferenceDesign.secondary)
-                        } else {
-                            Text(store.isAuthenticated ? "暂无真实训练数据" : "登录后查看跨设备运动数据")
-                                .font(.system(size: 12))
-                                .foregroundStyle(ReferenceDesign.secondary)
-                        }
-                    }
-                    Spacer()
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(ReferenceDesign.tertiary)
-                }
-                .padding(15)
-            }
+            ProfileCareerEntryCardContent(
+                careerSnapshot: careerSnapshot,
+                remoteSummary: phase3.sportsSummary,
+                isAuthenticated: store.isAuthenticated,
+                isLoading: isCareerLoading
+            )
         }
         .buttonStyle(.plain)
         .foregroundStyle(ReferenceDesign.ink)
@@ -1829,14 +1847,6 @@ private struct ProfileSettingsDetailView: View {
     }
 }
 
-private enum ProfileDurationText {
-    static func make(_ duration: TimeInterval) -> String {
-        let minutes = Int(max(0, duration) / 60)
-        if minutes >= 60 { return "\(minutes / 60) 小时 \(minutes % 60) 分" }
-        return "\(minutes) 分钟"
-    }
-}
-
 private struct ProfileDevicesView: View {
     @Environment(AppStore.self) private var store
     let model: ProfilePhase3ViewModel
@@ -2141,71 +2151,35 @@ private struct ProfileDeviceDetailView: View {
 
 private struct ProfileSportsCenterView: View {
     let model: ProfilePhase3ViewModel
-    let entitlements: Set<AppEntitlement>
+    let careerSnapshot: ProfileCareerSnapshot
+    let isCareerLoading: Bool
+    let isAuthenticated: Bool
+    let onReloadCareer: () -> Void
 
     var body: some View {
         ScrollView(showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 14) {
-                Picker("时间范围", selection: Binding(
-                    get: { model.selectedRange },
-                    set: { range in Task { await model.refreshSports(range: range) } }
-                )) {
-                    ForEach(SportsAnalyticsRange.allCases, id: \.self) { Text($0.title).tag($0) }
-                }
-                .pickerStyle(.segmented)
-
-                if let summary = model.sportsSummary, !summary.isEmpty {
-                    ReferenceCard {
-                        VStack(alignment: .leading, spacing: 12) {
-                            Text("可信数据概览").font(.system(size: 18, weight: .bold))
-                            metric("训练次数", "\(summary.sessionCount)")
-                            metric("录像时长", ProfileDurationText.make(summary.totalDuration))
-                            metric("精彩数量", "\(summary.highlightCount)")
-                            metric("活跃趋势", summary.trend.isEmpty ? "暂无" : "\(summary.trend.count) 个活跃日")
-                        }
-                        .padding(15)
+            ProfileCareerDashboardSection(
+                careerSnapshot: careerSnapshot,
+                selectedRange: model.selectedRange,
+                remoteSummary: model.sportsSummary,
+                sportProfile: model.sportProfile,
+                isAuthenticated: isAuthenticated,
+                isLoading: isCareerLoading,
+                errorMessage: model.errorMessage,
+                onSelectRange: { range in
+                    model.selectedRange = range
+                    if isAuthenticated {
+                        Task { await model.refreshSports(range: range) }
                     }
-                    if entitlements.contains(.advancedAnalytics) {
-                        Text(summary.movementMetrics == nil && summary.rallyMetrics == nil
-                             ? "已具备高级分析权益，但当前没有真实 movement / rally 结果。"
-                             : "高级运动指标来自 SessionAnalysis。")
-                            .font(.system(size: 11)).foregroundStyle(ReferenceDesign.secondary)
-                    }
-                } else {
-                    EmptyStateCard(
-                        icon: "figure.badminton",
-                        title: "还没有运动数据",
-                        message: "完成录像并同步 RecordingSession 后，这里才会显示真实训练次数、时长和精彩数量。",
-                        action: nil,
-                        actionTitle: ""
-                    )
-                }
-
-                if let profile = model.sportProfile {
-                    ReferenceCard {
-                        VStack(alignment: .leading, spacing: 9) {
-                            Text("运动资料").font(.system(size: 18, weight: .bold))
-                            metric("主运动", profile.primarySport)
-                            metric("惯用手", profile.preferredHand ?? "未填写")
-                            metric("水平", profile.skillLevel ?? "未填写")
-                            metric("常驻城市", profile.homeCity ?? "未填写")
-                            metric("训练目标", profile.trainingGoal ?? "未填写")
-                        }
-                        .padding(15)
-                    }
-                }
-            }
+                },
+                onRetry: onReloadCareer
+            )
             .padding(16)
         }
         .accessibilityIdentifier("kwils.profile.sports.page")
-        .background(Color.white)
-        .navigationTitle("运动数据中心")
+        .background(Brand.background)
+        .navigationTitle("羽毛球生涯")
         .navigationBarTitleDisplayMode(.inline)
-    }
-
-    private func metric(_ title: String, _ value: String) -> some View {
-        HStack { Text(title).foregroundStyle(ReferenceDesign.secondary); Spacer(); Text(value).fontWeight(.semibold) }
-            .font(.system(size: 13))
     }
 }
 

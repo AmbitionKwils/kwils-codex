@@ -91,6 +91,8 @@
 		D4A000000000000000000001 /* SessionAnalysisReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4A000000000000000000002 /* SessionAnalysisReader.swift */; };
 		D4A000000000000000000003 /* ReplayScoreTimeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4A000000000000000000004 /* ReplayScoreTimeline.swift */; };
 		D4A000000000000000000005 /* MediaReplayScoreTimelineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4A000000000000000000006 /* MediaReplayScoreTimelineTests.swift */; };
+		E5C0DE000000000000000017 /* ProfileCareerData.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5C0DE000000000000000018 /* ProfileCareerData.swift */; };
+		E5C0DE000000000000000019 /* ProfileCareerDataTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5C0DE00000000000000001A /* ProfileCareerDataTests.swift */; };
 		D53FD9A041C44F2683008DDB /* Phase4ContractTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 120C9BA4CDA517868F586D27 /* Phase4ContractTests.swift */; };
 		D58FF59698553D1E6BF533B8 /* SharedComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 70AC126AEC04EAC2DA8E7FBF /* SharedComponents.swift */; };
 		E063D5BEC91C90D3EB8D7AB9 /* RecordView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 260275F216E5FCD02C861660 /* RecordView.swift */; };
@@ -211,6 +213,8 @@
 		D4A000000000000000000002 /* SessionAnalysisReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionAnalysisReader.swift; sourceTree = "<group>"; };
 		D4A000000000000000000004 /* ReplayScoreTimeline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReplayScoreTimeline.swift; sourceTree = "<group>"; };
 		D4A000000000000000000006 /* MediaReplayScoreTimelineTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaReplayScoreTimelineTests.swift; sourceTree = "<group>"; };
+		E5C0DE000000000000000018 /* ProfileCareerData.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileCareerData.swift; sourceTree = "<group>"; };
+		E5C0DE00000000000000001A /* ProfileCareerDataTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileCareerDataTests.swift; sourceTree = "<group>"; };
 		D8CB65FB04276550E80316ED /* AppRoute.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppRoute.swift; sourceTree = "<group>"; };
 		DAFD49D62D8837090D60FB6E /* APIClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = APIClient.swift; sourceTree = "<group>"; };
 		DF521093C287F0C6211C11E4 /* ProcessingJob.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProcessingJob.swift; sourceTree = "<group>"; };
@@ -289,6 +293,7 @@
 				A6B69B490F736CFE1F7475A7 /* HighlightPreviewSheet.swift */,
 				BABD9A49DAA94FF3707EFB7D /* HomeView.swift */,
 				7D54C2AD41A30ABD3737B38C /* ProfessionalCaptureView.swift */,
+				E5C0DE000000000000000018 /* ProfileCareerData.swift */,
 				2EACC7E7E41E7AB90E70DEB7 /* ProfileView.swift */,
 				15E0355A562F563D90CA0868 /* RecordingReviewSheet.swift */,
 				B2F5C0DE0000000000000102 /* RecordScorekeeper.swift */,
@@ -369,6 +374,7 @@
 				329C3F104443F53407E1A660 /* PerceptionPipelineTests.swift */,
 				2DB824B6102CE59A6452993A /* Phase3ContractTests.swift */,
 				120C9BA4CDA517868F586D27 /* Phase4ContractTests.swift */,
+				E5C0DE00000000000000001A /* ProfileCareerDataTests.swift */,
 				8A9CCCEF38037BFD7F271D3C /* ProfilePhase3Tests.swift */,
 				9904BF6CE444D771EBE5611F /* RecordInfrastructureTests.swift */,
 				7F20306FFB3148C6A69A938A /* RecordPhase5CaptureTests.swift */,
@@ -661,6 +667,7 @@
 				B259CEAE97DCA7A9FE8AEA61 /* PerformanceContracts.swift in Sources */,
 				8F45A8F6336FD5EB61E79778 /* ProcessingJob.swift in Sources */,
 				8F51913C7E8FF6289DCAFDC9 /* ProfessionalCaptureView.swift in Sources */,
+				E5C0DE000000000000000017 /* ProfileCareerData.swift in Sources */,
 				47DA67863ECDF18F8370595B /* ProfilePhase3Infrastructure.swift in Sources */,
 				28580CFBA559B7941BA1C42B /* ProfileView.swift in Sources */,
 				B2F5C0DE0000000000000101 /* RecordScorekeeper.swift in Sources */,
@@ -706,6 +713,7 @@
 				01A09B7004B75ECACBA9B95A /* PerceptionPipelineTests.swift in Sources */,
 				B52F9415A3DFC5D94E8D0BB6 /* Phase3ContractTests.swift in Sources */,
 				D53FD9A041C44F2683008DDB /* Phase4ContractTests.swift in Sources */,
+				E5C0DE000000000000000019 /* ProfileCareerDataTests.swift in Sources */,
 				0B083F054DEB02E8F034955F /* ProfilePhase3Tests.swift in Sources */,
 				0CD5D7E40ECBBDC51943EB46 /* RecordInfrastructureTests.swift in Sources */,
 				0CF5A2D74BF44B3B8507E3F1 /* RecordPhase5CaptureTests.swift in Sources */,
