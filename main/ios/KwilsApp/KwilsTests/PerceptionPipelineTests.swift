@@ -70,21 +70,26 @@ final class CourtCoordinateTransformerTests: XCTestCase {
 final class FrameInferenceSchedulerTests: XCTestCase {
     func testLatestFrameWinsWithoutBuildingInferenceBacklog() async throws {
         let processed = ProcessedFrameStore()
+        let firstFrameStarted = expectation(description: "first frame inference started")
+        let releaseFirstFrame = AsyncGate()
         let scheduler = FrameInferenceScheduler { frame in
-            await processed.append(frame.timestamp.microseconds)
-            try? await Task.sleep(nanoseconds: 120_000_000)
+            let index = frame.timestamp.microseconds
+            await processed.append(index)
+            if index == 1 {
+                firstFrameStarted.fulfill()
+                await releaseFirstFrame.wait()
+            }
         }
+        defer { releaseFirstFrame.open() }
 
         scheduler.submit(try makeFrame(index: 1), requestedFramesPerSecond: 120)
-        for _ in 0..<50 {
-            if !(await processed.values()).isEmpty { break }
-            try? await Task.sleep(nanoseconds: 2_000_000)
-        }
+        await fulfillment(of: [firstFrameStarted], timeout: 5)
         for index in 2...6 {
             scheduler.submit(try makeFrame(index: index), requestedFramesPerSecond: 120)
         }
+        releaseFirstFrame.open()
 
-        let becameIdle = await scheduler.waitUntilIdle(timeout: 2)
+        let becameIdle = await scheduler.waitUntilIdle(timeout: 5)
         let values = await processed.values()
         let metrics = scheduler.metrics()
 
@@ -98,20 +103,25 @@ final class FrameInferenceSchedulerTests: XCTestCase {
 
     func testResetCannotLetOldWorkerClearNewWorker() async throws {
         let processed = ProcessedFrameStore()
+        let firstFrameStarted = expectation(description: "old worker started frame 1")
+        let releaseFirstFrame = AsyncGate()
         let scheduler = FrameInferenceScheduler { frame in
-            await processed.append(frame.timestamp.microseconds)
-            try? await Task.sleep(nanoseconds: 80_000_000)
+            let index = frame.timestamp.microseconds
+            await processed.append(index)
+            if index == 1 {
+                firstFrameStarted.fulfill()
+                await releaseFirstFrame.wait()
+            }
         }
+        defer { releaseFirstFrame.open() }
 
         scheduler.submit(try makeFrame(index: 1), requestedFramesPerSecond: 120)
-        for _ in 0..<50 {
-            if !(await processed.values()).isEmpty { break }
-            try? await Task.sleep(nanoseconds: 2_000_000)
-        }
+        await fulfillment(of: [firstFrameStarted], timeout: 5)
         scheduler.reset()
         scheduler.submit(try makeFrame(index: 2), requestedFramesPerSecond: 120)
+        releaseFirstFrame.open()
 
-        let becameIdle = await scheduler.waitUntilIdle(timeout: 2)
+        let becameIdle = await scheduler.waitUntilIdle(timeout: 5)
         let values = await processed.values()
         XCTAssertTrue(becameIdle)
         XCTAssertTrue(values.contains(2))
@@ -376,6 +386,40 @@ private actor ProcessedFrameStore {
 
     func values() -> [Int64] {
         timestamps
+    }
+}
+
+private final class AsyncGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var isOpen = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+
+    func open() {
+        lock.lock()
+        guard !isOpen else {
+            lock.unlock()
+            return
+        }
+        isOpen = true
+        let pending = waiters
+        waiters.removeAll()
+        lock.unlock()
+        for waiter in pending {
+            waiter.resume()
+        }
+    }
+
+    func wait() async {
+        await withCheckedContinuation { continuation in
+            lock.lock()
+            if isOpen {
+                lock.unlock()
+                continuation.resume()
+            } else {
+                waiters.append(continuation)
+                lock.unlock()
+            }
+        }
     }
 }
 

@@ -177,6 +177,44 @@ final class CameraRecorder: NSObject, ObservableObject, @unchecked Sendable {
         return simulated ? .finishSimulatedSegment : .stopOutputOrAwaitSegment
     }
 
+    enum FileOutputFinishClassification: Equatable, Sendable {
+        case normal
+        case diskFull(savedSuccessfully: Bool)
+        case interrupted(savedSuccessfully: Bool)
+        case otherFailure(savedSuccessfully: Bool, message: String)
+
+        var succeeded: Bool {
+            switch self {
+            case .normal:
+                true
+            case .diskFull(let saved), .interrupted(let saved), .otherFailure(let saved, _):
+                saved
+            }
+        }
+    }
+
+    static func classifyFileOutputError(_ error: Error?) -> FileOutputFinishClassification {
+        guard let error else { return .normal }
+        let nsError = error as NSError
+        let finishedDespiteError = (nsError.userInfo[AVErrorRecordingSuccessfullyFinishedKey] as? Bool) == true
+        if nsError.domain == AVFoundationErrorDomain {
+            switch nsError.code {
+            case AVError.Code.diskFull.rawValue:
+                return .diskFull(savedSuccessfully: finishedDespiteError)
+            case AVError.Code.sessionWasInterrupted.rawValue,
+                 AVError.Code.mediaServicesWereReset.rawValue:
+                return .interrupted(savedSuccessfully: finishedDespiteError)
+            default:
+                break
+            }
+        }
+        return .otherFailure(savedSuccessfully: finishedDespiteError, message: error.localizedDescription)
+    }
+
+    /// Flush QuickTime movie fragments periodically so force-quit/crash mid-match
+    /// leaves playable video on disk up to the most recent fragment boundary.
+    static let movieFragmentInterval = CMTime(seconds: 10, preferredTimescale: 600)
+
     private static let logger = Logger(subsystem: "com.kwils.app", category: "capture")
 
     @Published var state: CaptureDeviceState = .idle
@@ -194,6 +232,7 @@ final class CameraRecorder: NSObject, ObservableObject, @unchecked Sendable {
     @Published private(set) var audioStatus: CaptureAudioStatus = .withAudio
     @Published private(set) var activeVideoProfile: CaptureVideoProfileMetadata?
     @Published private(set) var videoFormatFallbackReason: CaptureVideoFallbackReason?
+    @Published private(set) var isThermalFrameRateThrottled = false
     @Published var exposureLocked = false
     @Published var whiteBalanceLocked = false
     @Published var zoomFactor: CGFloat = 1
@@ -209,6 +248,7 @@ final class CameraRecorder: NSObject, ObservableObject, @unchecked Sendable {
     private let personRegionProvider: any PersonRegionProviding
     var onRecordingFinished: (@MainActor (URL) -> Void)?
     var onSegmentFinished: (@MainActor (URL, Bool, Double) -> Void)?
+    var onAutoStopDetected: (@MainActor (CaptureAutoStopReason) -> Void)?
 
     private let output = AVCaptureMovieFileOutput()
     private let videoDataOutput = AVCaptureVideoDataOutput()
@@ -222,6 +262,7 @@ final class CameraRecorder: NSObject, ObservableObject, @unchecked Sendable {
     private let targetVideoProfile: CaptureVideoTargetProfile
     private var simulatedAudioStatus: CaptureAudioStatus = .withAudio
     private var simulatedVideoProfile: CaptureVideoProfileMetadata?
+    private var preThermalVideoProfile: CaptureVideoProfileMetadata?
 
     private var currentVideoInput: AVCaptureDeviceInput?
     private var activeVideoDevice: AVCaptureDevice?
@@ -293,6 +334,8 @@ final class CameraRecorder: NSObject, ObservableObject, @unchecked Sendable {
         )
         activeVideoProfile = resolvedProfile
         videoFormatFallbackReason = resolvedProfile.fallbackReason
+        isThermalFrameRateThrottled = resolvedProfile.fallbackReason == .thermalThrottled
+        preThermalVideoProfile = nil
         activeFormatLabel = resolvedProfile.formatSummary
     }
 
@@ -443,6 +486,164 @@ final class CameraRecorder: NSObject, ObservableObject, @unchecked Sendable {
                     zoomLabel: Self.zoomLabel(device)
                 )
             }
+    }
+
+    @MainActor
+    func applyThermalFrameRateLimit(
+        _ maxFPS: Int,
+        onResult: (@MainActor (Bool) -> Void)? = nil
+    ) {
+        let safeTargetFPS = max(1, maxFPS)
+        if isSimulatedUITest {
+            let currentProfile = activeVideoProfile ?? CaptureVideoProfileMetadata(
+                width: targetVideoProfile.width,
+                height: targetVideoProfile.height,
+                targetFPS: targetVideoProfile.preferredFPS,
+                actualFPS: targetVideoProfile.preferredFPS,
+                fallbackReason: nil
+            )
+            guard currentProfile.actualFPS > safeTargetFPS else {
+                onResult?(false)
+                return
+            }
+            if preThermalVideoProfile == nil {
+                preThermalVideoProfile = currentProfile
+            }
+            let throttled = CaptureVideoProfileMetadata(
+                width: currentProfile.width,
+                height: currentProfile.height,
+                targetFPS: currentProfile.targetFPS,
+                actualFPS: safeTargetFPS,
+                fallbackReason: .thermalThrottled
+            )
+            activeVideoProfile = throttled
+            videoFormatFallbackReason = .thermalThrottled
+            activeFormatLabel = throttled.formatSummary
+            isThermalFrameRateThrottled = true
+            onResult?(true)
+            return
+        }
+
+        let baselineProfile = activeVideoProfile
+        sessionQueue.async { [weak self] in
+            guard let self, let device = self.currentVideoInput?.device else {
+                Task { @MainActor in onResult?(false) }
+                return
+            }
+            let currentFPS = Self.framesPerSecond(
+                for: device.activeVideoMinFrameDuration,
+                fallback: baselineProfile?.actualFPS ?? self.targetVideoProfile.preferredFPS
+            )
+            guard currentFPS > safeTargetFPS else {
+                Task { @MainActor in onResult?(false) }
+                return
+            }
+            guard let frameDuration = Self.clampedFrameDuration(for: safeTargetFPS, in: device.activeFormat) else {
+                Self.logger.warning("Thermal FPS step-down skipped: active format does not support \(safeTargetFPS)fps")
+                Task { @MainActor in onResult?(false) }
+                return
+            }
+            do {
+                try device.lockForConfiguration()
+                defer { device.unlockForConfiguration() }
+                device.activeVideoMinFrameDuration = frameDuration
+                device.activeVideoMaxFrameDuration = frameDuration
+            } catch {
+                Self.logger.error("Thermal FPS step-down lock failed: \(error.localizedDescription, privacy: .public)")
+                Task { @MainActor in onResult?(false) }
+                return
+            }
+
+            let dimensions = CMVideoFormatDescriptionGetDimensions(device.activeFormat.formatDescription)
+            let actualFPS = Self.framesPerSecond(for: device.activeVideoMinFrameDuration, fallback: safeTargetFPS)
+            let throttled = CaptureVideoProfileMetadata(
+                width: dimensions.width,
+                height: dimensions.height,
+                targetFPS: baselineProfile?.targetFPS ?? self.targetVideoProfile.preferredFPS,
+                actualFPS: actualFPS,
+                fallbackReason: .thermalThrottled
+            )
+            Self.logger.warning("Thermal throttling applied without format swap: \(dimensions.width)x\(dimensions.height) @ \(actualFPS)fps")
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                if self.preThermalVideoProfile == nil {
+                    self.preThermalVideoProfile = baselineProfile
+                }
+                self.activeVideoProfile = throttled
+                self.videoFormatFallbackReason = .thermalThrottled
+                self.activeFormatLabel = throttled.formatSummary
+                self.isThermalFrameRateThrottled = true
+                onResult?(true)
+            }
+        }
+    }
+
+    @MainActor
+    func restoreThermalFrameRateIfNeeded(
+        onResult: (@MainActor (Bool) -> Void)? = nil
+    ) {
+        guard !isCaptureActive, isThermalFrameRateThrottled else {
+            onResult?(false)
+            return
+        }
+        let targetRestoreProfile = preThermalVideoProfile
+        let restoreFPS = targetRestoreProfile?.actualFPS ?? targetVideoProfile.preferredFPS
+        if isSimulatedUITest {
+            let restored = targetRestoreProfile ?? CaptureVideoProfileMetadata(
+                width: targetVideoProfile.width,
+                height: targetVideoProfile.height,
+                targetFPS: targetVideoProfile.preferredFPS,
+                actualFPS: restoreFPS,
+                fallbackReason: nil
+            )
+            activeVideoProfile = restored
+            videoFormatFallbackReason = restored.fallbackReason
+            activeFormatLabel = restored.formatSummary
+            isThermalFrameRateThrottled = false
+            preThermalVideoProfile = nil
+            onResult?(true)
+            return
+        }
+
+        sessionQueue.async { [weak self] in
+            guard let self, let device = self.currentVideoInput?.device else {
+                Task { @MainActor in onResult?(false) }
+                return
+            }
+            guard let frameDuration = Self.clampedFrameDuration(for: restoreFPS, in: device.activeFormat) else {
+                Task { @MainActor in onResult?(false) }
+                return
+            }
+            do {
+                try device.lockForConfiguration()
+                defer { device.unlockForConfiguration() }
+                device.activeVideoMinFrameDuration = frameDuration
+                device.activeVideoMaxFrameDuration = frameDuration
+            } catch {
+                Self.logger.error("Thermal FPS restore failed: \(error.localizedDescription, privacy: .public)")
+                Task { @MainActor in onResult?(false) }
+                return
+            }
+            let dimensions = CMVideoFormatDescriptionGetDimensions(device.activeFormat.formatDescription)
+            let actualFPS = Self.framesPerSecond(for: device.activeVideoMinFrameDuration, fallback: restoreFPS)
+            let restored = CaptureVideoProfileMetadata(
+                width: dimensions.width,
+                height: dimensions.height,
+                targetFPS: targetRestoreProfile?.targetFPS ?? self.targetVideoProfile.preferredFPS,
+                actualFPS: actualFPS,
+                fallbackReason: targetRestoreProfile?.fallbackReason
+            )
+            Self.logger.info("Thermal throttling cleared while idle: \(dimensions.width)x\(dimensions.height) @ \(actualFPS)fps")
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.activeVideoProfile = restored
+                self.videoFormatFallbackReason = restored.fallbackReason
+                self.activeFormatLabel = restored.formatSummary
+                self.isThermalFrameRateThrottled = false
+                self.preThermalVideoProfile = nil
+                onResult?(true)
+            }
+        }
     }
 
     func switchCamera(to slot: CameraSlot) {
@@ -853,8 +1054,18 @@ final class CameraRecorder: NSObject, ObservableObject, @unchecked Sendable {
                 try FileManager.default.removeItem(at: destination)
             }
             if existing.count == 1 {
-                try FileManager.default.copyItem(at: existing[0], to: destination)
-                return destination
+                do {
+                    try FileManager.default.copyItem(at: existing[0], to: destination)
+                    return destination
+                } catch {
+                    do {
+                        try FileManager.default.linkItem(at: existing[0], to: destination)
+                        return destination
+                    } catch {
+                        Self.logger.warning("Single-segment export copy/link failed; returning source segment directly: \(error.localizedDescription, privacy: .public)")
+                        return existing[0]
+                    }
+                }
             }
         } catch {
             return nil
@@ -1020,6 +1231,8 @@ final class CameraRecorder: NSObject, ObservableObject, @unchecked Sendable {
                 }
                 self.session.automaticallyConfiguresApplicationAudioSession = audioInputAttached
 
+                self.output.movieFragmentInterval = Self.movieFragmentInterval
+                self.output.minFreeDiskSpaceLimit = CaptureStoragePolicy.default.avFoundationMinFreeDiskSpaceBytes
                 if !self.session.outputs.contains(where: { $0 === self.output }) {
                     guard self.session.canAddOutput(self.output) else {
                         self.session.commitConfiguration()
@@ -1094,6 +1307,8 @@ final class CameraRecorder: NSObject, ObservableObject, @unchecked Sendable {
                     self.audioStatus = resolvedAudioStatus
                     self.activeVideoProfile = resolvedVideoProfile
                     self.videoFormatFallbackReason = resolvedVideoProfile.fallbackReason
+                    self.isThermalFrameRateThrottled = false
+                    self.preThermalVideoProfile = nil
                     self.activeFormatLabel = resolvedVideoProfile.formatSummary
                     self.minimumZoomFactor = minZoom
                     self.maximumZoomFactor = max(minZoom, maxZoom)
@@ -1271,7 +1486,12 @@ final class CameraRecorder: NSObject, ObservableObject, @unchecked Sendable {
     }
 
     @MainActor
-    private func completeSegment(url: URL, succeeded: Bool, action: PendingStopAction) {
+    private func completeSegment(
+        url: URL,
+        succeeded: Bool,
+        action: PendingStopAction,
+        failureMessage: String? = nil
+    ) {
         let duration = max(0, Double(elapsedSeconds - currentSegmentStartElapsed))
         if succeeded { segments.append(url) }
         onSegmentFinished?(url, succeeded, duration)
@@ -1285,7 +1505,7 @@ final class CameraRecorder: NSObject, ObservableObject, @unchecked Sendable {
                 timer = nil
                 unlockCaptureOrientationAfterSession()
             }
-            state = succeeded ? .paused : .failed("录像分段保存失败，请检查存储空间。")
+            state = succeeded ? .paused : .failed(failureMessage ?? "录像分段保存失败，请检查存储空间。")
         case .finish:
             if succeeded || !segments.isEmpty { finalizeRecording() }
             else {
@@ -1293,7 +1513,7 @@ final class CameraRecorder: NSObject, ObservableObject, @unchecked Sendable {
                 timer?.invalidate()
                 timer = nil
                 unlockCaptureOrientationAfterSession()
-                state = .failed("录像文件写入失败，请检查存储空间后重试。")
+                state = .failed(failureMessage ?? "录像文件写入失败，请检查存储空间后重试。")
             }
         }
     }
@@ -1729,14 +1949,27 @@ extension CameraRecorder: AVCaptureFileOutputRecordingDelegate {
         from connections: [AVCaptureConnection],
         error: Error?
     ) {
-        let nsError = error as NSError?
-        let finishedDespiteError = (nsError?.userInfo[AVErrorRecordingSuccessfullyFinishedKey] as? Bool) == true
-        let succeeded = error == nil || finishedDespiteError
-        DispatchQueue.main.async { [weak self] in
+        let classification = Self.classifyFileOutputError(error)
+        let failureMessage: String?
+        switch classification {
+        case .diskFull(savedSuccessfully: false):
+            failureMessage = CaptureError.storageLow.localizedDescription
+        default:
+            failureMessage = nil
+        }
+        Task { @MainActor [weak self] in
             guard let self else { return }
+            if case .diskFull = classification, self.pendingStopAction == nil {
+                self.onAutoStopDetected?(.storageFull)
+            }
             let action = self.pendingStopAction ?? .finish
-            self.completeSegment(url: outputFileURL, succeeded: succeeded, action: action)
-            if let error, !finishedDespiteError {
+            self.completeSegment(
+                url: outputFileURL,
+                succeeded: classification.succeeded,
+                action: action,
+                failureMessage: failureMessage
+            )
+            if let error, !classification.succeeded {
                 Self.logger.error("Recording failed: \(error.localizedDescription, privacy: .public)")
             }
         }

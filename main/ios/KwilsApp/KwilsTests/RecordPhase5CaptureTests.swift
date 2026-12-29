@@ -415,6 +415,416 @@ final class RecordPhase5CaptureTests: XCTestCase {
         )
     }
 
+    func testFileOutputErrorClassificationIdentifiesDiskFullAndInterruption() {
+        XCTAssertEqual(CameraRecorder.classifyFileOutputError(nil), .normal)
+
+        let diskFullSaved = NSError(
+            domain: AVFoundationErrorDomain,
+            code: AVError.Code.diskFull.rawValue,
+            userInfo: [AVErrorRecordingSuccessfullyFinishedKey: true]
+        )
+        XCTAssertEqual(
+            CameraRecorder.classifyFileOutputError(diskFullSaved),
+            .diskFull(savedSuccessfully: true)
+        )
+        XCTAssertTrue(CameraRecorder.classifyFileOutputError(diskFullSaved).succeeded)
+
+        let diskFullFailed = NSError(
+            domain: AVFoundationErrorDomain,
+            code: AVError.Code.diskFull.rawValue,
+            userInfo: [AVErrorRecordingSuccessfullyFinishedKey: false]
+        )
+        XCTAssertEqual(
+            CameraRecorder.classifyFileOutputError(diskFullFailed),
+            .diskFull(savedSuccessfully: false)
+        )
+        XCTAssertFalse(CameraRecorder.classifyFileOutputError(diskFullFailed).succeeded)
+
+        let interruptedSaved = NSError(
+            domain: AVFoundationErrorDomain,
+            code: AVError.Code.sessionWasInterrupted.rawValue,
+            userInfo: [AVErrorRecordingSuccessfullyFinishedKey: true]
+        )
+        XCTAssertEqual(
+            CameraRecorder.classifyFileOutputError(interruptedSaved),
+            .interrupted(savedSuccessfully: true)
+        )
+    }
+
+    func testSimulatedRecorderThermalThrottleStepsDownTo30FPSAndRestoresOnlyWhenIdle() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("kwils-record-thermal-throttle-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let recorder = CameraRecorder(mode: .simulatedUITest)
+        let finished = expectation(description: "throttled recording finished")
+        recorder.onRecordingFinished = { _ in finished.fulfill() }
+
+        recorder.prepare()
+        XCTAssertEqual(recorder.activeVideoProfile?.actualFPS, 60)
+        XCTAssertFalse(recorder.isThermalFrameRateThrottled)
+
+        recorder.startRecording(
+            to: root.appendingPathComponent("segment-0001.mov"),
+            exportURL: root.appendingPathComponent("primary.mov")
+        )
+        XCTAssertEqual(recorder.state, .recording)
+
+        var stepDownApplied = false
+        recorder.applyThermalFrameRateLimit(30) { applied in
+            stepDownApplied = applied
+        }
+        XCTAssertTrue(stepDownApplied)
+        XCTAssertTrue(recorder.isThermalFrameRateThrottled)
+        XCTAssertEqual(recorder.activeVideoProfile?.actualFPS, 30)
+        XCTAssertEqual(recorder.videoFormatFallbackReason, .thermalThrottled)
+        XCTAssertEqual(recorder.state, .recording)
+
+        // Must refuse restore while capture is active.
+        var restoredMidRecording = true
+        recorder.restoreThermalFrameRateIfNeeded { restored in
+            restoredMidRecording = restored
+        }
+        XCTAssertFalse(restoredMidRecording)
+        XCTAssertEqual(recorder.activeVideoProfile?.actualFPS, 30)
+
+        recorder.stopRecording()
+        await fulfillment(of: [finished], timeout: 12)
+        XCTAssertEqual(recorder.state, .ready)
+
+        var restoredIdle = false
+        recorder.restoreThermalFrameRateIfNeeded { restored in
+            restoredIdle = restored
+        }
+        XCTAssertTrue(restoredIdle)
+        XCTAssertFalse(recorder.isThermalFrameRateThrottled)
+        XCTAssertEqual(recorder.activeVideoProfile?.actualFPS, 60)
+        XCTAssertNil(recorder.videoFormatFallbackReason)
+    }
+
+    func testRecordViewModelBlocksStartOnLowStorageAndThermalCritical() async throws {
+        let storageRoot = FileManager.default.temporaryDirectory
+            .appendingPathComponent("kwils-vm-preflight-storage-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: storageRoot) }
+
+        let storageSuite = "com.kwils.tests.vm.storage.\(UUID().uuidString)"
+        let storageDefaults = try XCTUnwrap(UserDefaults(suiteName: storageSuite))
+        defer { storageDefaults.removePersistentDomain(forName: storageSuite) }
+
+        let storageStore = AppStore(defaults: storageDefaults)
+        let storageMedia = MediaStore(
+            seedIfEmpty: false,
+            monitorConnectivity: false,
+            persistence: MediaPersistenceRepository(url: nil)
+        )
+        let lowStorageVM = RecordViewModel(
+            recorder: CameraRecorder(mode: .simulatedUITest),
+            sessionManager: RecordingSessionManager(rootURL: storageRoot),
+            availableStorageBytesProvider: { 100 * 1024 * 1024 },
+            thermalStateProvider: { .nominal }
+        )
+        lowStorageVM.configureIfNeeded(store: storageStore, media: storageMedia)
+        for _ in 0..<40 where lowStorageVM.state != .ready {
+            try await Task.sleep(nanoseconds: 25_000_000)
+        }
+        XCTAssertEqual(lowStorageVM.state, .ready)
+        XCTAssertEqual(lowStorageVM.storageLevel, .critical)
+
+        lowStorageVM.primaryAction()
+        for _ in 0..<40 {
+            if case .failed = lowStorageVM.state { break }
+            try await Task.sleep(nanoseconds: 25_000_000)
+        }
+        XCTAssertEqual(lowStorageVM.state, .failed(.storageLow))
+        XCTAssertTrue(lowStorageVM.bannerMessage?.contains("100MB") == true)
+        XCTAssertTrue(lowStorageVM.bannerMessage?.contains("500MB") == true)
+        lowStorageVM.shutdown()
+
+        let thermalRoot = FileManager.default.temporaryDirectory
+            .appendingPathComponent("kwils-vm-preflight-thermal-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: thermalRoot) }
+
+        let thermalSuite = "com.kwils.tests.vm.thermal.\(UUID().uuidString)"
+        let thermalDefaults = try XCTUnwrap(UserDefaults(suiteName: thermalSuite))
+        defer { thermalDefaults.removePersistentDomain(forName: thermalSuite) }
+
+        let thermalStore = AppStore(defaults: thermalDefaults)
+        let thermalMedia = MediaStore(
+            seedIfEmpty: false,
+            monitorConnectivity: false,
+            persistence: MediaPersistenceRepository(url: nil)
+        )
+        let hotVM = RecordViewModel(
+            recorder: CameraRecorder(mode: .simulatedUITest),
+            sessionManager: RecordingSessionManager(rootURL: thermalRoot),
+            availableStorageBytesProvider: { 4 * 1024 * 1024 * 1024 },
+            thermalStateProvider: { .critical }
+        )
+        hotVM.configureIfNeeded(store: thermalStore, media: thermalMedia)
+        for _ in 0..<40 where hotVM.state != .ready {
+            try await Task.sleep(nanoseconds: 25_000_000)
+        }
+        XCTAssertEqual(hotVM.state, .ready)
+        XCTAssertEqual(hotVM.thermalState, .critical)
+
+        hotVM.primaryAction()
+        for _ in 0..<40 {
+            if case .failed = hotVM.state { break }
+            try await Task.sleep(nanoseconds: 25_000_000)
+        }
+        XCTAssertEqual(hotVM.state, .failed(.thermalWarning))
+        XCTAssertTrue(hotVM.bannerMessage?.contains("温度过高") == true)
+        hotVM.shutdown()
+    }
+
+    func testRecordViewModelStorageCriticalMidRecordingTriggersSafeStopWithGameProgressMessage() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("kwils-vm-storage-safestop-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let suiteName = "com.kwils.tests.vm.safestop.storage.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let storageBox = MutableAtomicStorage(initial: 4 * 1024 * 1024 * 1024)
+        let store = AppStore(defaults: defaults)
+        let media = MediaStore(
+            seedIfEmpty: false,
+            monitorConnectivity: false,
+            persistence: MediaPersistenceRepository(url: nil)
+        )
+        let vm = RecordViewModel(
+            recorder: CameraRecorder(mode: .simulatedUITest),
+            sessionManager: RecordingSessionManager(rootURL: root),
+            availableStorageBytesProvider: { storageBox.value },
+            thermalStateProvider: { .nominal }
+        )
+        vm.configureIfNeeded(store: store, media: media)
+        for _ in 0..<40 where vm.state != .ready {
+            try await Task.sleep(nanoseconds: 25_000_000)
+        }
+
+        vm.primaryAction()
+        for _ in 0..<40 where vm.state != .recording {
+            try await Task.sleep(nanoseconds: 25_000_000)
+        }
+        XCTAssertEqual(vm.state, .recording)
+        _ = vm.scoreViewModel.tapScore(for: .home, fallbackElapsedSeconds: 5)
+
+        // Drop below 1GB warning first -> stays recording with warning pill.
+        storageBox.value = 700 * 1024 * 1024
+        vm.checkStorageProtectionDuringRecording()
+        XCTAssertEqual(vm.state, .recording)
+        XCTAssertEqual(vm.storageLevel, .warning)
+        XCTAssertTrue(vm.bannerMessage?.contains("700MB") == true)
+
+        // Drop below 200MB critical -> triggers safe-stop and saves recording.
+        storageBox.value = 150 * 1024 * 1024
+        vm.checkStorageProtectionDuringRecording()
+        for _ in 0..<120 where vm.latestRecording == nil {
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+
+        let saved = try XCTUnwrap(vm.latestRecording)
+        XCTAssertNotNil(saved.localURL)
+        XCTAssertEqual(vm.state, .interrupted)
+        XCTAssertTrue(vm.bannerMessage?.contains("已安全保存到") == true)
+        XCTAssertTrue(vm.bannerMessage?.contains("第 1 局") == true)
+        vm.shutdown()
+    }
+
+    func testRecordViewModelThermalSeriousDegradesFPSAndCriticalSafeStopsAndSaves() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("kwils-vm-thermal-safestop-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let suiteName = "com.kwils.tests.vm.safestop.thermal.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let thermalBox = MutableAtomicThermal(initial: .nominal)
+        let store = AppStore(defaults: defaults)
+        let media = MediaStore(
+            seedIfEmpty: false,
+            monitorConnectivity: false,
+            persistence: MediaPersistenceRepository(url: nil)
+        )
+        let vm = RecordViewModel(
+            recorder: CameraRecorder(mode: .simulatedUITest),
+            sessionManager: RecordingSessionManager(rootURL: root),
+            availableStorageBytesProvider: { 4 * 1024 * 1024 * 1024 },
+            thermalStateProvider: { thermalBox.value }
+        )
+        vm.configureIfNeeded(store: store, media: media)
+        for _ in 0..<40 where vm.state != .ready {
+            try await Task.sleep(nanoseconds: 25_000_000)
+        }
+
+        vm.primaryAction()
+        for _ in 0..<40 where vm.state != .recording {
+            try await Task.sleep(nanoseconds: 25_000_000)
+        }
+        XCTAssertEqual(vm.state, .recording)
+
+        // Serious thermal pressure steps down 60 -> 30fps without stopping capture.
+        thermalBox.value = .serious
+        vm.evaluateThermalProtection(for: .serious)
+        for _ in 0..<40 where vm.activeVideoProfile?.actualFPS != 30 {
+            try await Task.sleep(nanoseconds: 25_000_000)
+        }
+        XCTAssertEqual(vm.state, .recording)
+        XCTAssertEqual(vm.activeVideoProfile?.actualFPS, 30)
+        XCTAssertEqual(vm.videoFormatFallbackReason, .thermalThrottled)
+        XCTAssertTrue(vm.bannerMessage?.contains("降帧") == true)
+
+        // Critical thermal pressure proactively safe-stops and saves the match.
+        thermalBox.value = .critical
+        vm.evaluateThermalProtection(for: .critical)
+        for _ in 0..<120 where vm.latestRecording == nil {
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+
+        XCTAssertNotNil(vm.latestRecording?.localURL)
+        XCTAssertEqual(vm.state, .interrupted)
+        XCTAssertTrue(vm.bannerMessage?.contains("设备温度过高") == true)
+        XCTAssertTrue(vm.bannerMessage?.contains("已安全保存到") == true)
+        vm.shutdown()
+    }
+
+    func testCoordinatorRecoversPlayableWritingSegmentAfterCrashWithScorelineIdempotently() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("kwils-crash-recovery-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        // Produce a genuine playable .mov using simulated recorder to simulate a flushed fragmented segment.
+        let producerRecorder = CameraRecorder(mode: .simulatedUITest)
+        let produced = expectation(description: "produced sample mov")
+        let sourceSegment = root.appendingPathComponent("producer-segment.mov")
+        let sourceExport = root.appendingPathComponent("producer-export.mov")
+        producerRecorder.onRecordingFinished = { _ in produced.fulfill() }
+        producerRecorder.prepare()
+        producerRecorder.startRecording(to: sourceSegment, exportURL: sourceExport)
+        producerRecorder.stopRecording()
+        await fulfillment(of: [produced], timeout: 12)
+
+        // Simulate a mid-recording crash: manifest still `.recording` and segment still `.writing`,
+        // plus a live score checkpoint in analysis.json.
+        let crashedManager = RecordingSessionManager(rootURL: root)
+        let crashedSession = try await crashedManager.createSession(
+            primaryCameraId: "camera-1",
+            cameraIds: ["camera-1"],
+            audioMode: .silent,
+            audioDegradationReason: .permissionDenied
+        )
+        let writingSegmentURL = try await crashedManager.reserveNextSegment(cameraId: "camera-1")
+        try FileManager.default.copyItem(at: sourceExport, to: writingSegmentURL)
+        let checkpoint = RecordScoreSessionEventMerger.makeLiveCheckpoint(
+            sessionID: crashedSession.id,
+            elapsed: SessionTimelineTimestamp(seconds: 42),
+            scoreEvents: [],
+            scoreline: "15-12"
+        )
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        _ = try await crashedManager.writeAnalysisData(try encoder.encode(checkpoint), sessionID: crashedSession.id)
+
+        // Relaunch coordinator and run crash recovery.
+        let suiteName = "com.kwils.tests.crash.recovery.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let store = AppStore(defaults: defaults)
+        let media = MediaStore(
+            seedIfEmpty: false,
+            monitorConnectivity: false,
+            persistence: MediaPersistenceRepository(url: nil)
+        )
+        let relaunchedManager = RecordingSessionManager(rootURL: root)
+        let relaunchedRecorder = CameraRecorder(mode: .simulatedUITest)
+        let coordinator = CaptureCoordinator(
+            permissionService: CapturePermissionService(),
+            captureEngine: CaptureEngine(recorder: relaunchedRecorder),
+            recordingEngine: RecordingEngine(recorder: relaunchedRecorder),
+            sessionManager: relaunchedManager
+        )
+        coordinator.configure(store: store, media: media)
+
+        let firstRun = try await coordinator.recoverInterruptedSessionsAndImport()
+        XCTAssertEqual(firstRun.summary.importedRecordingIDs.count, 1)
+        XCTAssertEqual(firstRun.summary.unmergeableSessionCount, 0)
+        XCTAssertEqual(firstRun.summary.emptyInterruptedSessionCount, 0)
+        let recoveredRecording = try XCTUnwrap(firstRun.latestRecording)
+        XCTAssertTrue(recoveredRecording.tags.contains("中断恢复"))
+        XCTAssertTrue(recoveredRecording.tags.contains("无声"))
+        XCTAssertEqual(recoveredRecording.scoreline, "15-12")
+        XCTAssertNotNil(recoveredRecording.localURL)
+
+        let persistedManifest = try await relaunchedManager.loadManifest(sessionID: crashedSession.id)
+        XCTAssertEqual(persistedManifest.status, .interrupted)
+        XCTAssertEqual(persistedManifest.localState, .available)
+        XCTAssertEqual(persistedManifest.segments.first?.status, .complete)
+        XCTAssertNotNil(persistedManifest.playbackURL)
+
+        // Second launch must be idempotent and never duplicate the recovered recording.
+        let secondRun = try await coordinator.recoverInterruptedSessionsAndImport()
+        XCTAssertTrue(secondRun.summary.importedRecordingIDs.isEmpty)
+        XCTAssertNil(secondRun.latestRecording)
+        XCTAssertEqual(store.recordings.filter { $0.tags.contains("中断恢复") }.count, 1)
+    }
+
+    func testRecordViewModelInterruptionEndedWhileSavingAutoRecoversToReadyAfterSave() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("kwils-vm-interrupt-recover-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let suiteName = "com.kwils.tests.vm.interrupt.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let store = AppStore(defaults: defaults)
+        let media = MediaStore(
+            seedIfEmpty: false,
+            monitorConnectivity: false,
+            persistence: MediaPersistenceRepository(url: nil)
+        )
+        let vm = RecordViewModel(
+            recorder: CameraRecorder(mode: .simulatedUITest),
+            sessionManager: RecordingSessionManager(rootURL: root),
+            availableStorageBytesProvider: { 4 * 1024 * 1024 * 1024 },
+            thermalStateProvider: { .nominal }
+        )
+        vm.configureIfNeeded(store: store, media: media)
+        for _ in 0..<40 where vm.state != .ready {
+            try await Task.sleep(nanoseconds: 25_000_000)
+        }
+
+        vm.primaryAction()
+        for _ in 0..<40 where vm.state != .recording {
+            try await Task.sleep(nanoseconds: 25_000_000)
+        }
+        XCTAssertEqual(vm.state, .recording)
+
+        // Incoming call interrupts capture, then ends while save is still in flight.
+        vm.handleInterruption(.interrupted(
+            .sessionInterrupted,
+            reason: .audioSessionInterrupted,
+            message: CaptureInterruptionReason.audioSessionInterrupted.userMessage
+        ))
+        XCTAssertEqual(vm.state, .interrupted)
+        vm.handleInterruption(.interruptionEnded)
+
+        // Wait until save completes AND deferred recovery transitions back to ready.
+        for _ in 0..<120 where vm.latestRecording == nil || vm.state != .ready {
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        XCTAssertNotNil(vm.latestRecording?.localURL)
+        XCTAssertEqual(vm.state, .ready)
+        XCTAssertTrue(vm.bannerMessage?.contains("已安全保存到") == true)
+        vm.shutdown()
+    }
+
     private static func detectCourt(with recorder: CameraRecorder) async throws -> (coverage: Double, confidence: Double)? {
         let frame = try makePixelBuffer()
         return await recorder.detectCourt(in: frame)
@@ -460,5 +870,49 @@ private struct FixedCourtRegionProvider: CourtRegionProviding {
 
     func detectCourtRegion(in pixelBuffer: CVPixelBuffer) throws -> CourtRegionObservation? {
         observation
+    }
+}
+
+private final class MutableAtomicStorage: @unchecked Sendable {
+    private let lock = NSLock()
+    private var storage: Int64
+
+    init(initial: Int64) {
+        storage = initial
+    }
+
+    var value: Int64 {
+        get {
+            lock.lock()
+            defer { lock.unlock() }
+            return storage
+        }
+        set {
+            lock.lock()
+            storage = newValue
+            lock.unlock()
+        }
+    }
+}
+
+private final class MutableAtomicThermal: @unchecked Sendable {
+    private let lock = NSLock()
+    private var state: CaptureThermalState
+
+    init(initial: CaptureThermalState) {
+        state = initial
+    }
+
+    var value: CaptureThermalState {
+        get {
+            lock.lock()
+            defer { lock.unlock() }
+            return state
+        }
+        set {
+            lock.lock()
+            state = newValue
+            lock.unlock()
+        }
     }
 }
