@@ -8,14 +8,18 @@ export interface CloudCoachProvider {
 }
 
 type CoachInput = { text: string };
-type CoachOutput = { content: string; source: "amd" | "gemini" | "template" | "cache" };
+type CoachOutput = { content: string; source: "amd" | "adaption" | "gemini" | "template" | "cache" };
 type CloudCoachOptions = {
   amdProvider?: CloudCoachProvider;
+  adaptionProvider?: CloudCoachProvider;
   geminiProvider?: CloudCoachProvider;
   amdApiKeyAvailable?: boolean;
+  adaptionApiKeyAvailable?: boolean;
   geminiApiKeyAvailable?: boolean;
   amdDailyBudgetPts?: number;
   amdMaxCallCostPts?: number;
+  adaptionCreditsCap?: number;
+  adaptionMaxCallCostCredits?: number;
   geminiMonthlyCapCents?: number;
   geminiMaxCallCostCents?: number;
   now?: () => Date;
@@ -53,6 +57,45 @@ export class AMDProvider implements CloudCoachProvider {
       const payload = await response.json() as { choices?: Array<{ message?: { content?: string | null } }> };
       const content = payload.choices?.[0]?.message?.content;
       if (!content?.trim()) throw new Error("AMD empty response");
+      return parseJSONObject(content);
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+}
+
+export class AdaptionProvider implements CloudCoachProvider {
+  constructor(
+    private readonly apiKey = env.adaptionApiKey,
+    private readonly baseURL = env.adaptionBaseURL,
+    private readonly model = env.adaptionModel,
+    private readonly timeoutMs = env.adaptionTimeoutMs
+  ) {}
+
+  async generateJSON(request: JSONCompletionRequest): Promise<unknown> {
+    if (!this.apiKey) throw new Error("Adaption is not configured");
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), this.timeoutMs);
+    try {
+      const response = await fetch(`${this.baseURL.replace(/\/$/, "")}/chat/completions`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${this.apiKey}`, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model: this.model,
+          messages: [
+            { role: "system", content: request.systemPrompt },
+            { role: "user", content: request.userPrompt }
+          ],
+          response_format: { type: "json_object" },
+          max_tokens: request.maxTokens ?? 320,
+          stream: false
+        }),
+        signal: controller.signal
+      });
+      if (!response.ok) throw new Error(`Adaption status ${response.status}`);
+      const payload = await response.json() as { choices?: Array<{ message?: { content?: string | null } }> };
+      const content = payload.choices?.[0]?.message?.content;
+      if (!content?.trim()) throw new Error("Adaption empty response");
       return parseJSONObject(content);
     } finally {
       clearTimeout(timeout);
@@ -107,27 +150,36 @@ function matchDataPrompt(text: string): string {
     .replace(/(?:\+?\d[\d .()-]{7,}\d)/g, "[已省略个人信息]")
     .replace(/https?:\/\/\S+/gi, "[已省略个人信息]")
     .replace(/(?:姓名|昵称|账号|手机号|电话|微信|邮箱)\s*[:：]?\s*[^，。；;\n]{1,40}/gi, "[已省略个人信息]")
+    .replace(/(?:地址|地点|城市|场馆|球馆)\s*[:：]?\s*[^，。；;\n]{1,40}/gi, "[已省略个人信息]")
     .slice(0, 2_000);
 }
 
 export class CloudCoachService {
   private readonly amdProvider: CloudCoachProvider;
+  private readonly adaptionProvider: CloudCoachProvider;
   private readonly geminiProvider: CloudCoachProvider;
   private readonly amdApiKeyAvailable: boolean;
+  private readonly adaptionApiKeyAvailable: boolean;
   private readonly geminiApiKeyAvailable: boolean;
   private readonly amdDailyBudgetPts: number;
   private readonly amdMaxCallCostPts: number;
+  private readonly adaptionCreditsCap: number;
+  private readonly adaptionMaxCallCostCredits: number;
   private readonly geminiMonthlyCapCents: number;
   private readonly geminiMaxCallCostCents: number;
   private readonly now: () => Date;
 
   constructor(private readonly database: KwilsDatabase, options: CloudCoachOptions = {}) {
     this.amdProvider = options.amdProvider ?? new AMDProvider();
+    this.adaptionProvider = options.adaptionProvider ?? new AdaptionProvider();
     this.geminiProvider = options.geminiProvider ?? new GeminiProvider();
     this.amdApiKeyAvailable = options.amdApiKeyAvailable ?? Boolean(env.amdApiKey);
+    this.adaptionApiKeyAvailable = options.adaptionApiKeyAvailable ?? Boolean(env.adaptionApiKey);
     this.geminiApiKeyAvailable = options.geminiApiKeyAvailable ?? Boolean(env.geminiApiKey);
     this.amdDailyBudgetPts = options.amdDailyBudgetPts ?? env.amdDailyBudgetPts;
     this.amdMaxCallCostPts = options.amdMaxCallCostPts ?? env.amdMaxCallCostPts;
+    this.adaptionCreditsCap = options.adaptionCreditsCap ?? env.adaptionCreditsCap;
+    this.adaptionMaxCallCostCredits = options.adaptionMaxCallCostCredits ?? env.adaptionMaxCallCostCredits;
     this.geminiMonthlyCapCents = options.geminiMonthlyCapCents ?? env.cloudCoachMonthlyCapCents;
     this.geminiMaxCallCostCents = options.geminiMaxCallCostCents ?? env.cloudCoachMaxCallCostCents;
     this.now = options.now ?? (() => new Date());
@@ -160,6 +212,10 @@ export class CloudCoachService {
       const result = await this.tryProvider(this.amdProvider, request, "amd");
       if (result) return this.cache(key, result);
     }
+    if (this.adaptionApiKeyAvailable && this.database.consumeCloudCoachAdaptionBudget(this.adaptionMaxCallCostCredits, this.adaptionCreditsCap)) {
+      const result = await this.tryProvider(this.adaptionProvider, request, "adaption");
+      if (result) return this.cache(key, result);
+    }
     const month = now.toISOString().slice(0, 7);
     if (this.geminiApiKeyAvailable && this.database.consumeCloudCoachBudget(month, this.geminiMaxCallCostCents, this.geminiMonthlyCapCents)) {
       const result = await this.tryProvider(this.geminiProvider, request, "gemini");
@@ -168,7 +224,7 @@ export class CloudCoachService {
     return { content: fallback, source: "template" };
   }
 
-  private async tryProvider(provider: CloudCoachProvider, request: JSONCompletionRequest, source: "amd" | "gemini"): Promise<CoachOutput | undefined> {
+  private async tryProvider(provider: CloudCoachProvider, request: JSONCompletionRequest, source: "amd" | "adaption" | "gemini"): Promise<CoachOutput | undefined> {
     try {
       const response = await provider.generateJSON(request) as { content?: unknown };
       if (typeof response?.content !== "string" || !response.content.trim()) return undefined;

@@ -355,6 +355,12 @@ CREATE TABLE IF NOT EXISTS cloud_coach_amd_daily_usage (
   updated_at TEXT NOT NULL
 ) STRICT;
 
+CREATE TABLE IF NOT EXISTS cloud_coach_adaption_usage (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  used_credits INTEGER NOT NULL DEFAULT 0 CHECK (used_credits >= 0),
+  updated_at TEXT NOT NULL
+) STRICT;
+
 CREATE TABLE IF NOT EXISTS cloud_coach_cache (
   cache_key TEXT PRIMARY KEY,
   result_json TEXT NOT NULL,

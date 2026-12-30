@@ -43,6 +43,59 @@ describe("CloudCoachService provider chain", () => {
     assert.equal(gemini.calls, 1);
   });
 
+  it("uses Adaption second and falls through to Gemini only after Adaption fails", async () => {
+    const database = new KwilsDatabase(":memory:");
+    const amd = new CoachProvider(undefined, new Error("AMD status 403"));
+    const adaption = new CoachProvider({ content: "Adaption 复盘" });
+    const gemini = new CoachProvider();
+    const service = new CloudCoachService(database, {
+      amdProvider: amd, adaptionProvider: adaption, geminiProvider: gemini,
+      amdApiKeyAvailable: true, adaptionApiKeyAvailable: true, geminiApiKeyAvailable: true, now: fixedNow
+    });
+    const result = await service.postMatchReport({ text: "21:18，第三局关键回合" });
+    assert.equal(result.source, "adaption");
+    assert.equal(amd.calls, 1);
+    assert.equal(adaption.calls, 1);
+    assert.equal(gemini.calls, 0);
+    assert.deepEqual(database.cloudCoachAdaptionBudget(), { usedCredits: 1, capCredits: 900 });
+  });
+
+  it("falls through from Adaption to Gemini and sends only match data", async () => {
+    const database = new KwilsDatabase(":memory:");
+    const requests: Array<{ systemPrompt: string; userPrompt: string }> = [];
+    const adaption: CloudCoachProvider = {
+      async generateJSON(request) {
+        requests.push(request);
+        throw new Error("Adaption timeout");
+      }
+    };
+    const gemini = new CoachProvider({ content: "Gemini 复盘" });
+    const service = new CloudCoachService(database, {
+      adaptionProvider: adaption, geminiProvider: gemini,
+      amdApiKeyAvailable: false, adaptionApiKeyAvailable: true, geminiApiKeyAvailable: true, now: fixedNow
+    });
+    const result = await service.postMatchReport({ text: "比分 21:18，姓名：林某，地址：上海，邮箱 a@example.com，网前回合" });
+    assert.equal(result.source, "gemini");
+    assert.equal(requests.length, 1);
+    assert.match(requests[0].userPrompt, /21:18/);
+    assert.match(requests[0].userPrompt, /网前回合/);
+    assert.doesNotMatch(requests[0].userPrompt, /林某|上海|a@example.com/);
+    assert.deepEqual(database.cloudCoachAdaptionBudget(), { usedCredits: 1, capCredits: 900 });
+  });
+
+  it("does not reserve Adaption Credits when its key is missing", async () => {
+    const database = new KwilsDatabase(":memory:");
+    const adaption = new CoachProvider();
+    const gemini = new CoachProvider({ content: "Gemini 复盘" });
+    const service = new CloudCoachService(database, {
+      adaptionProvider: adaption, geminiProvider: gemini,
+      amdApiKeyAvailable: false, adaptionApiKeyAvailable: false, geminiApiKeyAvailable: true, now: fixedNow
+    });
+    assert.equal((await service.postMatchReport({ text: "21:18" })).source, "gemini");
+    assert.equal(adaption.calls, 0);
+    assert.deepEqual(database.cloudCoachAdaptionBudget(), { usedCredits: 0, capCredits: 900 });
+  });
+
   it("falls through to Gemini when AMD daily budget is exhausted", async () => {
     const database = new KwilsDatabase(":memory:");
     assert.equal(database.consumeCloudCoachAmdBudget("2026-12-30", 4, 4), true);

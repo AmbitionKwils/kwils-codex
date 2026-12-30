@@ -65,8 +65,14 @@ curl -X POST http://127.0.0.1:8787/auth/register \
 | `AMD_TIMEOUT_MS` | AMD timeout; defaults to 12 seconds. |
 | `AMD_DAILY_BUDGET_PTS` | Daily AMD request budget, reserved in SQLite by Beijing calendar day; defaults to 4 pts to leave 1 pt from the 5 pt daily allowance. |
 | `AMD_MAX_CALL_COST_PTS` | Worst-case points reserved before each uncached AMD request; defaults to 1 pt. |
+| `ADAPTION_API_KEY` | Optional server-only Adaption Labs key. Read only by the server runtime; never add it to the app, repository, or logs. |
+| `ADAPTION_BASE_URL` | Adaption OpenAI-compatible API base URL; defaults to `https://api.prod.adaptionlabs.ai/api/v1`. |
+| `ADAPTION_MODEL` | Adaption model; defaults to `deepseek-v4.1-flash-1017`. |
+| `ADAPTION_TIMEOUT_MS` | Adaption timeout; defaults to 12 seconds. |
+| `ADAPTION_CREDITS_CAP` | Cumulative Adaption Credits reservation ceiling; defaults to 900 to leave 100 Credits from the 1000-Credit balance. |
+| `ADAPTION_MAX_CALL_COST_CREDITS` | Worst-case Credits reserved before each uncached Adaption request; defaults to 1. |
 | `CLOUD_COACH_MONTHLY_CAP_CENTS` | Monthly cloud-coach spend ceiling in cents; defaults to 900 ($9). |
-| `CLOUD_COACH_MAX_CALL_COST_CENTS` | Worst-case amount reserved before each uncached Gemini request; defaults to 9 cents. Gemini is attempted after AMD when AMD is unconfigured, out of daily budget, or fails. |
+| `CLOUD_COACH_MAX_CALL_COST_CENTS` | Worst-case amount reserved before each uncached Gemini request; defaults to 9 cents. Gemini is attempted after AMD and Adaption when either is unconfigured, out of budget, or fails. |
 | `BADMINTON_NEWS_FEED_URL` | Approved HTTPS RSS source. Defaults to the official Badminton Asia feed. |
 | `BADMINTON_NEWS_TIMEOUT_MS` | News-source timeout. Defaults to 8 seconds. |
 | `BADMINTON_NEWS_CACHE_TTL_MS` | News cache lifetime. Defaults to 5 minutes. |
