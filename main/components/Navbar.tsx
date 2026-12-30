@@ -1,12 +1,15 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { AnimatePresence, motion } from "framer-motion";
 import { ArrowRight, Menu, X } from "lucide-react";
 import { navItems } from "@/lib/constants";
+import { springLayout, springPill, springPress } from "@/lib/motion";
 
 export default function Navbar() {
   const [scrolled, setScrolled] = useState(false);
   const [open, setOpen] = useState(false);
+  const [hovered, setHovered] = useState<string | null>(null);
 
   useEffect(() => {
     const update = () => setScrolled(window.scrollY > 12);
@@ -26,10 +29,10 @@ export default function Navbar() {
 
   return (
     <header
-      className={`fixed inset-x-0 top-0 z-50 transition-all duration-300 ${
+      className={`fixed inset-x-0 top-0 z-50 transition-[background-color,color] duration-500 [transition-timing-function:var(--ease-apple)] ${
         scrolled
-          ? "border-b border-black/[0.08] bg-white/[0.84] text-ink shadow-[0_8px_32px_rgba(0,0,0,.08)] backdrop-blur-2xl"
-          : "border-b border-white/[0.08] bg-night/[0.28] text-white backdrop-blur-2xl"
+          ? "liquid-glass-light border-b border-black/[0.06] bg-white/[0.72] text-ink"
+          : "liquid-glass border-b border-white/[0.10] bg-night/[0.30] text-white"
       }`}
     >
       <nav className="section-container flex h-16 items-center justify-between gap-4">
@@ -41,26 +44,44 @@ export default function Navbar() {
           <span className="text-lg font-semibold">Kwils</span>
         </a>
 
-        <div className="hidden items-center gap-6 lg:flex">
+        <div
+          className="hidden items-center gap-1 lg:flex"
+          onMouseLeave={() => setHovered(null)}
+        >
           {navItems.map((item) => (
             <a
               key={item.href}
               href={item.href}
-              className={`text-sm font-medium transition ${scrolled ? "text-ink/62 hover:text-ink" : "text-white/62 hover:text-white"}`}
+              onMouseEnter={() => setHovered(item.href)}
+              className={`relative rounded-full px-3.5 py-2 text-sm font-medium transition-colors duration-300 ${
+                scrolled ? "text-ink/62 hover:text-ink" : "text-white/62 hover:text-white"
+              }`}
             >
-              {item.label}
+              {hovered === item.href ? (
+                <motion.span
+                  layoutId="nav-pill"
+                  transition={springPill}
+                  className={`absolute inset-0 rounded-full ${
+                    scrolled ? "bg-black/[0.06]" : "bg-white/[0.14]"
+                  }`}
+                />
+              ) : null}
+              <span className="relative z-10">{item.label}</span>
             </a>
           ))}
         </div>
 
         <div className="hidden items-center gap-3 lg:flex">
-          <a
+          <motion.a
             href="#mini-program"
-            className={`group inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-sm font-semibold transition active:scale-[0.98] ${scrolled ? "bg-night text-white hover:bg-sport" : "bg-white text-night hover:bg-mint"}`}
+            whileHover={{ scale: 1.03 }}
+            whileTap={{ scale: 0.97 }}
+            transition={springPress}
+            className={`group inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-sm font-semibold transition-colors duration-300 ${scrolled ? "bg-night text-white hover:bg-sport" : "bg-white text-night hover:bg-mint"}`}
           >
             了解小程序内测
-            <ArrowRight className="size-4 transition group-hover:translate-x-0.5" />
-          </a>
+            <ArrowRight className="size-4 transition-transform duration-300 [transition-timing-function:var(--ease-apple)] group-hover:translate-x-0.5" />
+          </motion.a>
         </div>
 
         <button
@@ -74,9 +95,17 @@ export default function Navbar() {
         </button>
       </nav>
 
+      <AnimatePresence>
       {open ? (
-        <div className="lg:hidden">
-          <div className="min-h-[calc(100vh-64px)] border-t border-white/10 bg-night/[0.96] px-5 py-6 text-white backdrop-blur-2xl">
+        <motion.div
+          key="mobile-menu"
+          initial={{ opacity: 0, height: 0 }}
+          animate={{ opacity: 1, height: "auto" }}
+          exit={{ opacity: 0, height: 0 }}
+          transition={springLayout}
+          className="overflow-hidden lg:hidden"
+        >
+          <div className="liquid-glass min-h-[calc(100vh-64px)] border-t border-white/10 bg-night/[0.92] px-5 py-6 text-white">
             <div className="grid gap-2">
               {navItems.map((item) => (
                 <a
@@ -98,8 +127,9 @@ export default function Navbar() {
               <ArrowRight className="size-4" />
             </a>
           </div>
-        </div>
+        </motion.div>
       ) : null}
+      </AnimatePresence>
     </header>
   );
 }
