@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import { Router, type NextFunction, type Request, type Response } from "express";
-import type { ZodSchema } from "zod";
+import { z, type ZodSchema } from "zod";
 import {
   AIService,
   communityCaptionRequestSchema,
@@ -8,6 +8,7 @@ import {
   trainingTextAssistantRequestSchema,
   videoTitleRequestSchema
 } from "../ai/ai.service.js";
+import { CloudCoachService } from "../ai/cloud-coach.service.js";
 import { LocalVideoAIService, videoAIStageRequestSchema } from "../ai/video-ai.service.js";
 import { AuthService } from "../auth/auth.service.js";
 import { KwilsDatabase } from "../db/database.js";
@@ -26,12 +27,25 @@ export function createAIRouter(
   database?: KwilsDatabase,
   videoAIService?: LocalVideoAIService,
   oss?: AliyunOSS,
-  eventBus: MediaEventBus = new MediaEventBus()
+  eventBus: MediaEventBus = new MediaEventBus(),
+  cloudCoachService?: CloudCoachService
 ): Router {
   const router = Router();
   const executions = new AIExecutionRegistry();
   router.use(createAIRateLimiter());
   router.use(requireAuth(authService));
+
+  router.post("/cloud-coach/post-match-report", asyncRoute(async (req, res) => {
+    const input = parseRequest(cloudCoachTextSchema, req.body);
+    if (!cloudCoachService) throw new AppError(501, "CLOUD_COACH_NOT_READY", "云端教练暂不可用。");
+    sendSuccess(res, await cloudCoachService.postMatchReport(input));
+  }));
+
+  router.post("/cloud-coach/highlight-caption", asyncRoute(async (req, res) => {
+    const input = parseRequest(cloudCoachTextSchema, req.body);
+    if (!cloudCoachService) throw new AppError(501, "CLOUD_COACH_NOT_READY", "云端教练暂不可用。");
+    sendSuccess(res, await cloudCoachService.highlightCaption(input));
+  }));
 
   router.post("/review-summary", asyncRoute(async (req, res) => {
     const input = parseRequest(reviewSummaryRequestSchema, req.body);
@@ -378,6 +392,10 @@ function isAbortError(error: unknown): boolean {
 
 const ACTIVE_AI_JOB_STATES = new Set(["queued", "processing", "running"]);
 const ACTIVE_MEDIA_JOB_STATES = new Set(["queued", "uploading_inputs", "processing", "waiting_model", "waiting_retry"]);
+
+const cloudCoachTextSchema = z.object({
+  text: z.string().trim().min(1, "描述不能为空。").max(2_000, "描述不能超过 2000 字。")
+});
 
 function routeID(req: Request): string {
   const id = req.params.id;

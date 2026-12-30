@@ -343,6 +343,19 @@ CREATE TABLE IF NOT EXISTS ai_job_events (
   created_at TEXT NOT NULL
 ) STRICT;
 
+CREATE TABLE IF NOT EXISTS cloud_coach_monthly_usage (
+  month TEXT PRIMARY KEY,
+  used_cents INTEGER NOT NULL DEFAULT 0 CHECK (used_cents >= 0),
+  updated_at TEXT NOT NULL
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS cloud_coach_cache (
+  cache_key TEXT PRIMARY KEY,
+  result_json TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  created_at TEXT NOT NULL
+) STRICT;
+
 CREATE INDEX IF NOT EXISTS ai_job_events_job_created_idx ON ai_job_events(job_id, created_at ASC);
 
 -- Admin AI Provider 配置:只保存非敏感元数据、脱敏 key 和 secret 引用。

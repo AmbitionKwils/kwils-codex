@@ -1,6 +1,7 @@
 import express from "express";
 import helmet from "helmet";
 import { AIService } from "./ai/ai.service.js";
+import { CloudCoachService } from "./ai/cloud-coach.service.js";
 import { DeepSeekProvider } from "./ai/deepseek.provider.js";
 import { LocalVideoAIService } from "./ai/video-ai.service.js";
 import { AuthService } from "./auth/auth.service.js";
@@ -33,6 +34,7 @@ import { LocalMediaWorker } from "./media/local-media-worker.js";
 
 type AppDependencies = {
   aiService?: AIService;
+  cloudCoachService?: CloudCoachService;
   database?: KwilsDatabase;
   authService?: AuthService;
   videoStorage?: LocalVideoStorage;
@@ -52,6 +54,7 @@ export function createApp(dependencies: AppDependencies | AIService = {}) {
     ?? (normalized.database === undefined && Boolean(env.deepseekApiKey));
   const communityHotFeedService = new CommunityHotFeedService(aiService, communityFeedAIEnabled);
   const database = normalized.database ?? new KwilsDatabase(`${env.dataDir}/kwils.sqlite`);
+  const cloudCoachService = normalized.cloudCoachService ?? new CloudCoachService(database);
   const authService = normalized.authService ?? new AuthService(env.jwtSecret, env.jwtExpiresInSeconds);
   const videoStorage = normalized.videoStorage ?? new LocalVideoStorage(env.dataDir);
   const oss = normalized.oss ?? new AliyunOSS();
@@ -96,7 +99,7 @@ export function createApp(dependencies: AppDependencies | AIService = {}) {
   });
 
   app.use(createAdminRouter(database));
-  app.use("/api/ai", createAIRouter(aiService, authService, database, videoAIService, oss, mediaEventBus));
+  app.use("/api/ai", createAIRouter(aiService, authService, database, videoAIService, oss, mediaEventBus, cloudCoachService));
   app.use("/api/vision", createVisionRouter(authService));
   app.use("/api/replay", createReplayRouter(authService));
   app.use(createExperienceRouter());
