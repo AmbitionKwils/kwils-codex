@@ -284,7 +284,7 @@ struct ReferenceHomeView: View {
         .frame(maxWidth: .infinity, minHeight: 294, alignment: .topLeading)
         .background {
             ZStack {
-                Image("home_camera_product")
+                Image(snapshot.lastSession == nil ? "FlowEmptyCourt" : "home_camera_product")
                     .resizable()
                     .scaledToFill()
 

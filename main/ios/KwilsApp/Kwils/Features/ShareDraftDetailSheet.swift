@@ -110,7 +110,7 @@ struct ShareDraftDetailSheet: View {
                     item: ShareableHighlightClip(url: clipExport.localURL),
                     subject: Text(draft.title),
                     message: Text(draft.caption),
-                    preview: SharePreview(Text(draft.title))
+                    preview: SharePreview(Text(draft.title), image: Image("FlowSharePoster"))
                 ) {
                     Label("打开系统分享面板", systemImage: "square.and.arrow.up")
                         .frame(maxWidth: .infinity)
