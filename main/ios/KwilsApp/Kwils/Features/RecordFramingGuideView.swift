@@ -484,6 +484,18 @@ struct RecordFramingGuideSettingsSection: View {
 
     var body: some View {
         Section {
+            VStack(alignment: .leading, spacing: 8) {
+                Image("FlowCameraPlacement")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(maxWidth: .infinity)
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .accessibilityLabel("手机架设示意：从底线后方居中、抬高机位拍摄整片球场")
+                Text("优先放在底线后方居中并抬高机位，确认整片球场都在画面内。")
+                    .font(.footnote)
+                    .foregroundStyle(Brand.textSecondary)
+            }
+
             Toggle(
                 "显示手动球场引导框",
                 isOn: Binding(
