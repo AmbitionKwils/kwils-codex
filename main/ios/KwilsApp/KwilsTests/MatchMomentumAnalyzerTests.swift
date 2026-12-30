@@ -44,6 +44,7 @@ final class MatchMomentumAnalyzerTests: XCTestCase {
         XCTAssertEqual(result.longRallies.sampleCount, 2)
         XCTAssertEqual(result.longRallies.winsBySide[.home], 0)
         XCTAssertEqual(result.longRallies.winsBySide[.away], 2)
+        XCTAssertNotNil(result.longRallies.winRateBySide)
         XCTAssertEqual(result.longRallies.winRateBySide?[.home], Optional(0.0))
         XCTAssertEqual(result.longRallies.winRateBySide?[.away], Optional(1.0))
     }

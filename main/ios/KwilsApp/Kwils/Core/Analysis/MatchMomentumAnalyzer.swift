@@ -124,12 +124,11 @@ enum MatchMomentumAnalyzer {
             )
         }
 
-        let sampleCountIsSufficient = longRallyCount >= configuration.minimumLongRallySamples
-        let rates: [MatchSide: Double]? = sampleCountIsSufficient
-            ? Dictionary(uniqueKeysWithValues: MatchSide.allCases.map { side in
-                (side, Double(longRallyWins[side, default: 0]) / Double(longRallyCount))
-            })
-            : nil
+        let rates = longRallyWinRates(
+            sampleCount: longRallyCount,
+            winsBySide: longRallyWins,
+            minimumSampleCount: configuration.minimumLongRallySamples
+        )
 
         let currentRun: MatchMomentumCurrentRun?
         if let runSide, let runGameNumber {
@@ -173,5 +172,19 @@ enum MatchMomentumAnalyzer {
                 runLength: length
             )
         )
+    }
+
+    private static func longRallyWinRates(
+        sampleCount: Int,
+        winsBySide: [MatchSide: Int],
+        minimumSampleCount: Int
+    ) -> [MatchSide: Double]? {
+        guard sampleCount >= minimumSampleCount else { return nil }
+
+        let denominator = Double(sampleCount)
+        return Dictionary(uniqueKeysWithValues: MatchSide.allCases.map { side in
+            let wins = Double(winsBySide[side, default: 0])
+            return (side, wins / denominator)
+        })
     }
 }
