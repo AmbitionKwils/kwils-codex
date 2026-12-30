@@ -7,6 +7,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		D4C000000000000000000003 /* MatchMomentumAnalyzerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4C000000000000000000004 /* MatchMomentumAnalyzerTests.swift */; };
+		D4C000000000000000000001 /* MatchMomentumAnalyzer.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4C000000000000000000002 /* MatchMomentumAnalyzer.swift */; };
 		01A09B7004B75ECACBA9B95A /* PerceptionPipelineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 329C3F104443F53407E1A660 /* PerceptionPipelineTests.swift */; };
 		0204B0922D2D9499123DE00A /* MediaRendition.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F4CE0FBB029D28D7E4AC525 /* MediaRendition.swift */; };
 		07C583A2D3FE79454857A7E4 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1956C5EE3847148BD64C1973 /* Models.swift */; };
@@ -141,6 +143,8 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		D4C000000000000000000002 /* MatchMomentumAnalyzer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MatchMomentumAnalyzer.swift; sourceTree = "<group>"; };
+		D4C000000000000000000004 /* MatchMomentumAnalyzerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MatchMomentumAnalyzerTests.swift; sourceTree = "<group>"; };
 		03BE77193270ABACB69932FD /* CourtCalibration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CourtCalibration.swift; sourceTree = "<group>"; };
 		0500CFABBBC86BDE0808EB63 /* CameraDeviceInfrastructure.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraDeviceInfrastructure.swift; sourceTree = "<group>"; };
 		0530B18E5CB6A09A7F64F3B9 /* RuntimeEnvironment.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RuntimeEnvironment.swift; sourceTree = "<group>"; };
@@ -402,6 +406,7 @@
 		72E727893BC1380A13C533CE /* KwilsTests */ = {
 			isa = PBXGroup;
 			children = (
+				D4C000000000000000000004 /* MatchMomentumAnalyzerTests.swift */,
 				FA1E9A06AE04054B4F3791EA /* AppStoreTests.swift */,
 				B2F5C0DE0000000000000004 /* BWFScoreEngineTests.swift */,
 				C0AA5E01C0FFEE0000000014 /* CommunityHighlightPrefillTests.swift */,
@@ -447,6 +452,7 @@
 		BA14EFD15F7D7199895E6356 /* Analysis */ = {
 			isa = PBXGroup;
 			children = (
+				D4C000000000000000000002 /* MatchMomentumAnalyzer.swift */,
 				F7E2B0F82723629A479A7650 /* AIRuntimeContracts.swift */,
 				4AB6EADEBC75F759F66FAAA0 /* AutoDirectorContracts.swift */,
 				44D5A292314EF82D3758D563 /* SessionAnalysis.swift */,
@@ -737,6 +743,7 @@
 				D4B000000000000000000001 /* ReplayRallyList.swift in Sources */,
 				D4A000000000000000000003 /* ReplayScoreTimeline.swift in Sources */,
 				8CD1615091B1CED952853A07 /* RuntimeEnvironment.swift in Sources */,
+				D4C000000000000000000001 /* MatchMomentumAnalyzer.swift in Sources */,
 				F522A1D81263C58FE7F1A97C /* SessionAnalysis.swift in Sources */,
 				D4A000000000000000000001 /* SessionAnalysisReader.swift in Sources */,
 				AC02D82AECF999B848A51AC7 /* SessionEvent.swift in Sources */,
@@ -777,6 +784,7 @@
 				0CF5A2D74BF44B3B8507E3F1 /* RecordPhase5CaptureTests.swift in Sources */,
 				01D35BADC1A54334B2A07C93 /* RecordingIntegrityCheckerTests.swift in Sources */,
 				B2F5C0DE0000000000000103 /* RecordScorekeeperTests.swift in Sources */,
+				D4C000000000000000000003 /* MatchMomentumAnalyzerTests.swift in Sources */,
 				A230C0DE0000000000000003 /* KwilsMotionTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
