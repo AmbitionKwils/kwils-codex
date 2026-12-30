@@ -1513,6 +1513,42 @@ export class KwilsDatabase {
     });
   }
 
+  cloudCoachCachedResult(cacheKey: string, now = new Date().toISOString()): unknown | undefined {
+    const row = this.database.prepare(
+      "SELECT result_json FROM cloud_coach_cache WHERE cache_key = ? AND expires_at > ?"
+    ).get(cacheKey, now) as { result_json: string } | undefined;
+    if (!row) return undefined;
+    try { return JSON.parse(row.result_json) as unknown; } catch { return undefined; }
+  }
+
+  cacheCloudCoachResult(cacheKey: string, result: unknown, expiresAt: string): void {
+    this.database.prepare(`
+      INSERT INTO cloud_coach_cache (cache_key, result_json, expires_at, created_at)
+      VALUES (?, ?, ?, ?)
+      ON CONFLICT(cache_key) DO UPDATE SET
+        result_json = excluded.result_json, expires_at = excluded.expires_at, created_at = excluded.created_at
+    `).run(cacheKey, JSON.stringify(result), expiresAt, new Date().toISOString());
+  }
+
+  consumeCloudCoachBudget(month: string, costCents: number, capCents: number): boolean {
+    if (!Number.isInteger(costCents) || costCents <= 0 || !Number.isInteger(capCents) || capCents < costCents) return false;
+    const now = new Date().toISOString();
+    const result = this.database.prepare(`
+      INSERT INTO cloud_coach_monthly_usage (month, used_cents, updated_at)
+      VALUES (?, ?, ?)
+      ON CONFLICT(month) DO UPDATE SET used_cents = used_cents + excluded.used_cents, updated_at = excluded.updated_at
+      WHERE cloud_coach_monthly_usage.used_cents + excluded.used_cents <= ?
+    `).run(month, costCents, now, capCents);
+    return Number(result.changes) === 1;
+  }
+
+  cloudCoachBudget(month: string): { usedCents: number; capCents: number } {
+    const row = this.database.prepare(
+      "SELECT used_cents FROM cloud_coach_monthly_usage WHERE month = ?"
+    ).get(month) as { used_cents: number } | undefined;
+    return { usedCents: Number(row?.used_cents ?? 0), capCents: 900 };
+  }
+
   createAIJob(input: {
     id?: string;
     userId?: string;

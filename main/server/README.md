@@ -56,6 +56,11 @@ curl -X POST http://127.0.0.1:8787/auth/register \
 | `DEEPSEEK_API_KEY` | Optional server-only DeepSeek key for text AI. |
 | `DEEPSEEK_BASE_URL` | Optional DeepSeek API base URL. |
 | `DEEPSEEK_MODEL` | Optional approved DeepSeek model. |
+| `GEMINI_API_KEY` | Optional server-only Gemini key for cloud-coach report and highlight-caption generation. |
+| `GEMINI_MODEL` | Gemini model name; defaults to `gemini-2.0-flash`. |
+| `GEMINI_TIMEOUT_MS` | Gemini timeout; defaults to 12 seconds. |
+| `CLOUD_COACH_MONTHLY_CAP_CENTS` | Monthly cloud-coach spend ceiling in cents; defaults to 900 ($9). |
+| `CLOUD_COACH_MAX_CALL_COST_CENTS` | Worst-case amount reserved before each uncached Gemini request; defaults to 9 cents. |
 | `BADMINTON_NEWS_FEED_URL` | Approved HTTPS RSS source. Defaults to the official Badminton Asia feed. |
 | `BADMINTON_NEWS_TIMEOUT_MS` | News-source timeout. Defaults to 8 seconds. |
 | `BADMINTON_NEWS_CACHE_TTL_MS` | News cache lifetime. Defaults to 5 minutes. |
@@ -112,3 +117,4 @@ curl -sI -H "Authorization: Bearer <token>" http://127.0.0.1:8787/videos/<videoI
 - Add content moderation, quota enforcement, refresh tokens, and account recovery before public rollout.
 - Review privacy terms before enabling any paid AI provider.
 - Video AI is currently a local, explainable MVP. It does not call a third-party video model; long-rally, smash, defensive-counter, and celebration recognition are emitted as explainable local candidates or `not_detected` states from frame-motion evidence, and still require an approved pose/ball-tracking model for final semantic confirmation.
+- Cloud coach endpoints are `POST /api/ai/cloud-coach/post-match-report` and `POST /api/ai/cloud-coach/highlight-caption`. Both use the server-only Gemini key, persist a 24-hour result cache, and reserve the configured worst-case call amount in a monthly SQLite ledger before calling Gemini. The default 9-cent reservation permits at most 100 uncached calls per month; no key, exhausted budget, or provider/response errors return a local template. This is a conservative request-budget ceiling, not provider invoice reconciliation.
