@@ -1344,6 +1344,7 @@ struct RecordScoreOverlayView: View {
     let isRecordingActive: Bool
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var activeConfirmationBinding: Binding<Bool> {
         Binding(
@@ -1360,10 +1361,40 @@ struct RecordScoreOverlayView: View {
         VStack(spacing: Space.xs) {
             if viewModel.isScorePadExpanded {
                 expandedScoreContent
+                    .transition(
+                        reduceMotion
+                            ? .identity
+                            : .opacity.combined(with: .scale(scale: 0.96, anchor: .bottom))
+                    )
             } else {
                 collapsedScoreBar
+                    .transition(
+                        reduceMotion
+                            ? .identity
+                            : .opacity.combined(with: .scale(scale: 0.96, anchor: .bottom))
+                    )
             }
         }
+        .animation(
+            KwilsMotion.resolve(KwilsMotion.springLayout, reduceMotion: reduceMotion),
+            value: viewModel.isScorePadExpanded
+        )
+        .animation(
+            KwilsMotion.resolve(KwilsMotion.springLayout, reduceMotion: reduceMotion),
+            value: viewModel.presentation.criticalBadge
+        )
+        .animation(
+            KwilsMotion.resolve(KwilsMotion.springLayout, reduceMotion: reduceMotion),
+            value: viewModel.presentation.intervalBannerText
+        )
+        .animation(
+            KwilsMotion.resolve(KwilsMotion.springLayout, reduceMotion: reduceMotion),
+            value: viewModel.presentation.isBetweenGames
+        )
+        .animation(
+            KwilsMotion.resolve(KwilsMotion.springLayout, reduceMotion: reduceMotion),
+            value: viewModel.presentation.isMatchCompleted
+        )
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("kwils.capture.score.container")
         .sheet(isPresented: $viewModel.isRulesSheetPresented) {
@@ -1446,7 +1477,9 @@ struct RecordScoreOverlayView: View {
 
         return HStack(spacing: Space.sm) {
             Button {
-                viewModel.toggleScorePadExpanded()
+                KwilsMotion.perform(KwilsMotion.springLayout, reduceMotion: reduceMotion) {
+                    viewModel.toggleScorePadExpanded()
+                }
             } label: {
                 Group {
                     if dynamicTypeSize.isAccessibilitySize {
@@ -1455,17 +1488,10 @@ struct RecordScoreOverlayView: View {
                                 Image(systemName: "sportscourt.fill")
                                     .font(.subheadline.weight(.bold))
                                     .foregroundStyle(Brand.primary)
-                                Text("\(state.home.teamName) \(state.home.points) : \(state.away.points) \(state.away.teamName)")
-                                    .font(.subheadline.weight(.black))
-                                    .fontDesign(.rounded)
-                                    .monospacedDigit()
-                                    .foregroundStyle(Brand.onMedia)
+                                collapsedScoreHeadline(state: state)
                             }
                             HStack(spacing: Space.xs) {
-                                Text("局分 \(state.gamesScoreText)")
-                                    .font(.caption.weight(.bold))
-                                    .monospacedDigit()
-                                    .foregroundStyle(Brand.onMedia.opacity(0.78))
+                                collapsedGamesScoreLabel(state: state)
                                 if let badge = state.criticalBadge {
                                     RecordScoreCriticalPill(badge: badge)
                                 }
@@ -1477,28 +1503,18 @@ struct RecordScoreOverlayView: View {
                         .padding(.horizontal, Space.md)
                         .padding(.vertical, Space.xs)
                         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                        .background(
-                            Brand.graphite.opacity(0.78),
-                            in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous)
+                        .kwilsLiquidGlass(
+                            cornerRadius: Radius.md,
+                            style: .darkMediaOverlay,
+                            interactive: true
                         )
-                        .overlay {
-                            RoundedRectangle(cornerRadius: Radius.md, style: .continuous)
-                                .stroke(Brand.onMedia.opacity(0.2), lineWidth: 1)
-                        }
                     } else {
                         HStack(spacing: Space.xs) {
                             Image(systemName: "sportscourt.fill")
                                 .font(.subheadline.weight(.bold))
                                 .foregroundStyle(Brand.primary)
-                            Text("\(state.home.teamName) \(state.home.points) : \(state.away.points) \(state.away.teamName)")
-                                .font(.subheadline.weight(.black))
-                                .fontDesign(.rounded)
-                                .monospacedDigit()
-                                .foregroundStyle(Brand.onMedia)
-                            Text("局分 \(state.gamesScoreText)")
-                                .font(.caption.weight(.bold))
-                                .monospacedDigit()
-                                .foregroundStyle(Brand.onMedia.opacity(0.78))
+                            collapsedScoreHeadline(state: state)
+                            collapsedGamesScoreLabel(state: state)
                             if let badge = state.criticalBadge {
                                 RecordScoreCriticalPill(badge: badge)
                             }
@@ -1508,20 +1524,43 @@ struct RecordScoreOverlayView: View {
                         }
                         .padding(.horizontal, Space.md)
                         .frame(minHeight: 44)
-                        .background(Brand.graphite.opacity(0.78), in: Capsule())
-                        .overlay {
-                            Capsule()
-                                .stroke(Brand.onMedia.opacity(0.2), lineWidth: 1)
-                        }
+                        .kwilsLiquidGlassCapsule(
+                            style: .darkMediaOverlay,
+                            interactive: true
+                        )
                     }
                 }
             }
-            .buttonStyle(.plain)
+            .buttonStyle(RecordScorePadButtonStyle())
             .accessibilityLabel("展开记分面板，\(state.scoreboardAccessibilityLabel)")
             .accessibilityIdentifier("kwils.capture.score.toggle")
 
             Spacer(minLength: 0)
         }
+    }
+
+    private func collapsedScoreHeadline(state: RecordScorePresentation) -> some View {
+        HStack(spacing: 4) {
+            Text(state.home.teamName)
+            KwilsRollingNumberText(value: state.home.points)
+            Text(":")
+            KwilsRollingNumberText(value: state.away.points)
+            Text(state.away.teamName)
+        }
+        .font(.subheadline.weight(.black))
+        .fontDesign(.rounded)
+        .foregroundStyle(Brand.onMedia)
+    }
+
+    private func collapsedGamesScoreLabel(state: RecordScorePresentation) -> some View {
+        HStack(spacing: 3) {
+            Text("局分")
+            KwilsRollingNumberText(value: state.home.gamesWon)
+            Text("-")
+            KwilsRollingNumberText(value: state.away.gamesWon)
+        }
+        .font(.caption.weight(.bold))
+        .foregroundStyle(Brand.onMedia.opacity(0.78))
     }
 
     // MARK: Scoreboard Header Card
@@ -1588,10 +1627,10 @@ struct RecordScoreOverlayView: View {
                                     .font(.caption2.weight(.bold))
                                     .foregroundStyle(Brand.statusWarning)
                                     .padding(.horizontal, Space.sm)
-                                    .frame(minHeight: 32)
+                                    .frame(minWidth: 44, minHeight: 44)
                                     .background(Brand.statusWarning.opacity(0.16), in: Capsule())
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(RecordScorePadButtonStyle())
                             .accessibilityIdentifier("kwils.capture.score.finish-match")
                         }
                     }
@@ -1600,14 +1639,12 @@ struct RecordScoreOverlayView: View {
         }
         .padding(.horizontal, Space.md)
         .padding(.vertical, Space.xs)
-        .background(
-            Brand.graphite.opacity(0.76),
-            in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous)
+        .kwilsLiquidGlass(
+            cornerRadius: Radius.md,
+            style: .darkMediaOverlay,
+            tintStroke: state.criticalBadge == nil ? nil : headerBorderColor(for: state),
+            lineWidth: state.criticalBadge == nil ? 1 : 1.5
         )
-        .overlay {
-            RoundedRectangle(cornerRadius: Radius.md, style: .continuous)
-                .stroke(headerBorderColor(for: state), lineWidth: state.criticalBadge == nil ? 1 : 1.5)
-        }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("kwils.capture.score.board")
     }
@@ -1644,11 +1681,14 @@ struct RecordScoreOverlayView: View {
             Text("局分")
                 .font(.caption2.weight(.bold))
                 .foregroundStyle(Brand.onMedia.opacity(0.74))
-            Text(state.gamesScoreText)
-                .font(.subheadline.weight(.black))
-                .fontDesign(.rounded)
-                .monospacedDigit()
-                .foregroundStyle(Brand.primary)
+            HStack(spacing: 3) {
+                KwilsRollingNumberText(value: state.home.gamesWon)
+                Text("-")
+                KwilsRollingNumberText(value: state.away.gamesWon)
+            }
+            .font(.subheadline.weight(.black))
+            .fontDesign(.rounded)
+            .foregroundStyle(Brand.primary)
         }
         .padding(.horizontal, Space.sm)
         .padding(.vertical, Space.xs)
@@ -1682,7 +1722,9 @@ struct RecordScoreOverlayView: View {
 
     private func collapseScorePadButton(state: RecordScorePresentation) -> some View {
         Button {
-            viewModel.toggleScorePadExpanded()
+            KwilsMotion.perform(KwilsMotion.springLayout, reduceMotion: reduceMotion) {
+                viewModel.toggleScorePadExpanded()
+            }
         } label: {
             Image(systemName: "chevron.down.circle.fill")
                 .font(.headline)
@@ -1690,7 +1732,7 @@ struct RecordScoreOverlayView: View {
                 .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(RecordScorePadButtonStyle())
         .accessibilityLabel("收起大加分区，当前比分 \(state.home.teamName) \(state.home.points) 比 \(state.away.points) \(state.away.teamName)")
         .accessibilityIdentifier("kwils.capture.score.toggle")
     }
@@ -1766,14 +1808,13 @@ struct RecordScoreOverlayView: View {
             }
             .padding(.horizontal, Space.md)
             .padding(.vertical, Space.xs)
-            .background(
-                Brand.graphite.opacity(0.84),
-                in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous)
+            .kwilsLiquidGlass(
+                cornerRadius: Radius.md,
+                style: .darkMediaOverlay,
+                tintStroke: Brand.primary.opacity(0.75),
+                lineWidth: 1.5
             )
-            .overlay {
-                RoundedRectangle(cornerRadius: Radius.md, style: .continuous)
-                    .stroke(Brand.primary.opacity(0.75), lineWidth: 1.5)
-            }
+            .transition(reduceMotion ? .identity : .opacity.combined(with: .move(edge: .bottom)))
         } else if let completionText = state.completionSummaryText {
             HStack(spacing: Space.sm) {
                 VStack(alignment: .leading, spacing: 2) {
@@ -1796,7 +1837,7 @@ struct RecordScoreOverlayView: View {
                             .frame(minWidth: 44, minHeight: 44)
                             .background(Brand.onMedia.opacity(0.16), in: Capsule())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(RecordScorePadButtonStyle())
                 }
                 Button {
                     viewModel.requestStartNewMatch()
@@ -1808,19 +1849,18 @@ struct RecordScoreOverlayView: View {
                         .frame(minWidth: 44, minHeight: 44)
                         .background(Brand.primary, in: Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(RecordScorePadButtonStyle())
                 .accessibilityIdentifier("kwils.capture.score.new-match")
             }
             .padding(.horizontal, Space.md)
             .padding(.vertical, Space.xs)
-            .background(
-                Brand.graphite.opacity(0.84),
-                in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous)
+            .kwilsLiquidGlass(
+                cornerRadius: Radius.md,
+                style: .darkMediaOverlay,
+                tintStroke: Brand.statusSuccess.opacity(0.85),
+                lineWidth: 1.5
             )
-            .overlay {
-                RoundedRectangle(cornerRadius: Radius.md, style: .continuous)
-                    .stroke(Brand.statusSuccess.opacity(0.85), lineWidth: 1.5)
-            }
+            .transition(reduceMotion ? .identity : .opacity.combined(with: .move(edge: .bottom)))
         } else if let intervalText = state.intervalBannerText {
             HStack(spacing: Space.sm) {
                 Label(intervalText, systemImage: "pause.circle.fill")
@@ -1837,14 +1877,17 @@ struct RecordScoreOverlayView: View {
                         .frame(minWidth: 44, minHeight: 44)
                         .background(Brand.statusWarning, in: Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(RecordScorePadButtonStyle())
             }
             .padding(.horizontal, Space.md)
             .padding(.vertical, Space.xs)
-            .background(
-                Brand.graphite.opacity(0.8),
-                in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous)
+            .kwilsLiquidGlass(
+                cornerRadius: Radius.md,
+                style: .darkMediaOverlay,
+                tintStroke: Brand.statusWarning.opacity(0.68),
+                lineWidth: 1
             )
+            .transition(reduceMotion ? .identity : .opacity.combined(with: .move(edge: .bottom)))
         } else if let notice = viewModel.statusNotice {
             Text(notice)
                 .font(.caption.weight(.bold))
@@ -1885,10 +1928,9 @@ struct RecordScoreOverlayView: View {
                 }
 
                 HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
-                    Text("\(sideState.points)")
+                    KwilsRollingNumberText(value: sideState.points)
                         .font(.largeTitle.weight(.black))
                         .fontDesign(.rounded)
-                        .monospacedDigit()
                         .foregroundStyle(Brand.onMedia)
                         .minimumScaleFactor(0.7)
 
@@ -1995,10 +2037,22 @@ private struct RecordScoreCriticalPill: View {
 
 private struct RecordScorePadButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed ? 0.975 : 1)
-            .opacity(configuration.isPressed ? 0.9 : 1)
-            .animation(.snappy(duration: 0.12), value: configuration.isPressed)
+        PadBody(configuration: configuration)
+    }
+
+    private struct PadBody: View {
+        let configuration: Configuration
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+        var body: some View {
+            configuration.label
+                .scaleEffect((!reduceMotion && configuration.isPressed) ? 0.975 : 1)
+                .opacity(configuration.isPressed ? 0.9 : 1)
+                .animation(
+                    KwilsMotion.resolve(KwilsMotion.springPress, reduceMotion: reduceMotion),
+                    value: configuration.isPressed
+                )
+        }
     }
 }
 
