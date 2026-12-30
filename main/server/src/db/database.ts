@@ -1549,6 +1549,42 @@ export class KwilsDatabase {
     return { usedCents: Number(row?.used_cents ?? 0), capCents: 900 };
   }
 
+  consumeCloudCoachAmdBudget(day: string, costPts: number, capPts: number): boolean {
+    if (!Number.isInteger(costPts) || costPts <= 0 || !Number.isInteger(capPts) || capPts < costPts) return false;
+    const result = this.database.prepare(`
+      INSERT INTO cloud_coach_amd_daily_usage (day, used_pts, updated_at)
+      VALUES (?, ?, ?)
+      ON CONFLICT(day) DO UPDATE SET used_pts = used_pts + excluded.used_pts, updated_at = excluded.updated_at
+      WHERE cloud_coach_amd_daily_usage.used_pts + excluded.used_pts <= ?
+    `).run(day, costPts, new Date().toISOString(), capPts);
+    return Number(result.changes) === 1;
+  }
+
+  cloudCoachAmdBudget(day: string, capPts = 4): { usedPts: number; capPts: number } {
+    const row = this.database.prepare(
+      "SELECT used_pts FROM cloud_coach_amd_daily_usage WHERE day = ?"
+    ).get(day) as { used_pts: number } | undefined;
+    return { usedPts: Number(row?.used_pts ?? 0), capPts };
+  }
+
+  consumeCloudCoachAdaptionBudget(costCredits: number, capCredits: number): boolean {
+    if (!Number.isInteger(costCredits) || costCredits <= 0 || !Number.isInteger(capCredits) || capCredits < costCredits) return false;
+    const result = this.database.prepare(`
+      INSERT INTO cloud_coach_adaption_usage (id, used_credits, updated_at)
+      VALUES (1, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET used_credits = used_credits + excluded.used_credits, updated_at = excluded.updated_at
+      WHERE cloud_coach_adaption_usage.used_credits + excluded.used_credits <= ?
+    `).run(costCredits, new Date().toISOString(), capCredits);
+    return Number(result.changes) === 1;
+  }
+
+  cloudCoachAdaptionBudget(capCredits = 900): { usedCredits: number; capCredits: number } {
+    const row = this.database.prepare(
+      "SELECT used_credits FROM cloud_coach_adaption_usage WHERE id = 1"
+    ).get() as { used_credits: number } | undefined;
+    return { usedCredits: Number(row?.used_credits ?? 0), capCredits };
+  }
+
   createAIJob(input: {
     id?: string;
     userId?: string;
