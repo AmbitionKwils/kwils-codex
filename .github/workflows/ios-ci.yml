@@ -17,7 +17,44 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
+  # PRs run only this cheap Linux job (1x minutes). The macOS job below
+  # costs 10x minutes, so it runs only on push to main / manual dispatch.
+  light-checks:
+    name: Light Checks (Linux)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Forbidden-pattern check on added Swift lines
+        run: |
+          set -euo pipefail
+          BASE="${{ github.event.pull_request.base.sha }}"
+          ADDED="$(git diff "$BASE"...HEAD -- '*.swift' | grep -E '^\+' | grep -v '^\+\+\+' || true)"
+          FAIL=0
+          for pat in '\.system\(size:' 'Color\(hex:' '\.white\b' 'print\(' 'try!' 'as!'; do
+            if printf '%s' "$ADDED" | grep -qE "$pat"; then
+              echo "::error::Forbidden pattern in added Swift lines: $pat"
+              printf '%s' "$ADDED" | grep -E "$pat" | head -20
+              FAIL=1
+            fi
+          done
+          exit $FAIL
+      - name: TypeScript typecheck (web, if changed)
+        run: |
+          set -euo pipefail
+          BASE="${{ github.event.pull_request.base.sha }}"
+          if git diff --name-only "$BASE"...HEAD | grep -qE '^main/.*\.(ts|tsx)$'; then
+            cd main && npm ci --ignore-scripts && npm run typecheck
+          else
+            echo "No web TS changes; skipping typecheck."
+          fi
+
   build-and-test:
+    if: github.event_name != 'pull_request'
     name: Build & Unit Test (iOS Simulator)
     runs-on: macos-26
     timeout-minutes: 30
