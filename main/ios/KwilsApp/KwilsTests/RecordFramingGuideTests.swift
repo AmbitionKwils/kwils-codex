@@ -526,6 +526,40 @@ final class RecordFramingGuidePreferencesStoreTests: XCTestCase {
     }
 }
 
+final class CapturePileCameraCalibrationTests: XCTestCase {
+    func testHeightScaleAndPitchAreBoundedToSupportedMarks() {
+        XCTAssertEqual(CapturePileCameraScale.heightsMeters.first, 1.8)
+        XCTAssertEqual(CapturePileCameraScale.heightsMeters.last, 3.2)
+        XCTAssertEqual(CapturePileCameraScale.heightsMeters.count, 15)
+        XCTAssertEqual(CapturePileCameraScale.normalizedHeight(2.46), 2.5)
+        XCTAssertEqual(CapturePileCameraScale.normalizedHeight(9), 3.2)
+        XCTAssertEqual(CapturePileCameraScale.normalizedHeight(0), 1.8)
+        XCTAssertEqual(CapturePileCameraScale.normalizedPitch(70), 45)
+        XCTAssertEqual(CapturePileCameraScale.normalizedPitch(-70), -45)
+    }
+
+    func testNamedVenueCalibrationPersistsAndLoadsCaseInsensitively() throws {
+        let suiteName = "com.kwils.tests.pile-calibration.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let store = CapturePileCameraCalibrationStore(defaults: defaults)
+        let calibration = CapturePileCameraCalibration(
+            venueName: "  North Hall  ",
+            heightMeters: 2.7,
+            pitchDegrees: 8
+        )
+        XCTAssertTrue(store.save(calibration))
+        XCTAssertEqual(store.calibration(for: "north hall"), calibration)
+        XCTAssertEqual(store.savedVenueNames, ["North Hall"])
+        XCTAssertFalse(store.save(CapturePileCameraCalibration(venueName: " \n", heightMeters: 2, pitchDegrees: 0)))
+
+        let reloaded = CapturePileCameraCalibrationStore(defaults: defaults)
+        XCTAssertEqual(reloaded.calibration(for: " NORTH HALL ")?.heightMeters, 2.7)
+        XCTAssertEqual(reloaded.calibration(for: "NORTH HALL")?.pitchDegrees, 8)
+    }
+}
+
 @MainActor
 final class RecordViewModelFramingGuideIntegrationTests: XCTestCase {
     func testGuidePreferencePersistsAndHidesDuringActiveRecording() async throws {
