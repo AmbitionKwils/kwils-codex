@@ -90,6 +90,7 @@
 		CAAA99961790E76E77F3F0C3 /* MediaStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 52F51CEC17B5277435048C23 /* MediaStore.swift */; };
 		CC2DE74686747493E413C218 /* RecordingReviewSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 15E0355A562F563D90CA0868 /* RecordingReviewSheet.swift */; };
 		CDB87630E7BDDB760C4A0907 /* ReferenceCommunityView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B6FB0DF1F04DB60A91340C91 /* ReferenceCommunityView.swift */; };
+		D02600000000000000000001 /* CommunityFeedComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = D02600000000000000000002 /* CommunityFeedComponents.swift */; };
 		CFE3906E9DDEF58F5472A441 /* MediaTaskCentersView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 73AFE0755AD4E70A08898C7D /* MediaTaskCentersView.swift */; };
 		CFF4450EAC73F7537C6DFE0E /* AppStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA9DF8BAF6A27E0E60460C81 /* AppStore.swift */; };
 		D4A000000000000000000001 /* SessionAnalysisReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4A000000000000000000002 /* SessionAnalysisReader.swift */; };
@@ -212,6 +213,7 @@
 		B33AE87D4CDF2682BDCDA666 /* Observability.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Observability.swift; sourceTree = "<group>"; };
 		B5B9B503000A23089748C8AA /* CaptureService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureService.swift; sourceTree = "<group>"; };
 		B6FB0DF1F04DB60A91340C91 /* ReferenceCommunityView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReferenceCommunityView.swift; sourceTree = "<group>"; };
+		D02600000000000000000002 /* CommunityFeedComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommunityFeedComponents.swift; sourceTree = "<group>"; };
 		BA9DF8BAF6A27E0E60460C81 /* AppStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppStore.swift; sourceTree = "<group>"; };
 		BABD9A49DAA94FF3707EFB7D /* HomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeView.swift; sourceTree = "<group>"; };
 		BCB43BC5A11F71607778AB3D /* Info-Release.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = "Info-Release.plist"; sourceTree = "<group>"; };
@@ -325,6 +327,7 @@
 				20FD0217AC3082C6A7C86143 /* ReferenceArenaView.swift */,
 				9C9D83ADFBF585511598F85C /* ReferenceCaptureView.swift */,
 				B6FB0DF1F04DB60A91340C91 /* ReferenceCommunityView.swift */,
+				D02600000000000000000002 /* CommunityFeedComponents.swift */,
 				EE6121F53493964F8F6EAF19 /* ReferenceDesignComponents.swift */,
 				C22F42E2E6D3AF44291A6AF7 /* ReferenceHomeView.swift */,
 				4881C21916AEB614E13A76CA /* ReferenceProfileView.swift */,
@@ -715,6 +718,7 @@
 				B5F0B6AF5099FBF565BA468E /* ReferenceArenaView.swift in Sources */,
 				1831DAE741B7769B1B45AB40 /* ReferenceCaptureView.swift in Sources */,
 				CDB87630E7BDDB760C4A0907 /* ReferenceCommunityView.swift in Sources */,
+				D02600000000000000000001 /* CommunityFeedComponents.swift in Sources */,
 				3B75D50D54254B42B91F8381 /* ReferenceDesignComponents.swift in Sources */,
 				9100DD345EC93851C93868B4 /* ReferenceHomeView.swift in Sources */,
 				88A74E3892637375F26EB4B2 /* ReferenceProfileView.swift in Sources */,
