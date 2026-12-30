@@ -1,6 +1,7 @@
 "use client";
 
 import { motion } from "framer-motion";
+import { appleEaseSoft } from "@/lib/motion";
 
 type SectionTitleProps = {
   eyebrow?: string;
@@ -24,10 +25,10 @@ export default function SectionTitle({
 
   return (
     <motion.div
-      initial={{ opacity: 0, y: 28 }}
-      whileInView={{ opacity: 1, y: 0 }}
+      initial={{ opacity: 0, y: 28, filter: "blur(6px)" }}
+      whileInView={{ opacity: 1, y: 0, filter: "blur(0px)" }}
       viewport={{ once: true, margin: "-80px" }}
-      transition={{ duration: 0.65, ease: "easeOut" }}
+      transition={{ duration: 0.72, ease: appleEaseSoft }}
       className={`${maxWidth} ${centered ? "mx-auto text-center" : ""}`}
     >
       {eyebrow ? (

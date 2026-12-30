@@ -11,6 +11,7 @@ import HardwareVision from "@/components/HardwareVision";
 import Hero from "@/components/Hero";
 import LaunchStory from "@/components/LaunchStory";
 import MiniProgramShowcase from "@/components/MiniProgramShowcase";
+import MotionProvider from "@/components/MotionProvider";
 import Navbar from "@/components/Navbar";
 import PartnershipSection from "@/components/PartnershipSection";
 import ProductStatement from "@/components/ProductStatement";
@@ -18,6 +19,7 @@ import RealScenesSection from "@/components/RealScenesSection";
 
 export default function PreviewPage() {
   return (
+    <MotionProvider>
     <div className="page-shell">
       <Navbar />
       <main>
@@ -39,5 +41,6 @@ export default function PreviewPage() {
       </main>
       <Footer />
     </div>
+    </MotionProvider>
   );
 }

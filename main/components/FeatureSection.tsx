@@ -3,6 +3,7 @@
 import { motion } from "framer-motion";
 import { Camera, Cloud, Scissors, Users } from "lucide-react";
 import { features } from "@/lib/constants";
+import { appleEaseSoft, springPress } from "@/lib/motion";
 import { featureMedia } from "@/lib/media";
 import MediaImage from "./MediaImage";
 import SectionTitle from "./SectionTitle";
@@ -27,11 +28,12 @@ export default function FeatureSection() {
             return (
               <motion.article
                 key={feature.title}
-                initial={{ opacity: 0, y: 28 }}
-                whileInView={{ opacity: 1, y: 0 }}
+                initial={{ opacity: 0, y: 28, filter: "blur(6px)" }}
+                whileInView={{ opacity: 1, y: 0, filter: "blur(0px)" }}
                 viewport={{ once: true, margin: "-80px" }}
-                transition={{ duration: 0.6, delay: index * 0.07, ease: "easeOut" }}
-                whileHover={{ y: -7 }}
+                transition={{ duration: 0.66, delay: index * 0.07, ease: appleEaseSoft }}
+                whileHover={{ y: -7, transition: springPress }}
+                whileTap={{ scale: 0.995, transition: springPress }}
                 className={`relative overflow-hidden rounded-[32px] transition ${
                   featured
                     ? "bg-night text-white shadow-glass"

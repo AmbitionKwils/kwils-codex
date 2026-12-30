@@ -719,3 +719,53 @@ section[id] {
     font-size: 13px;
   }
 }
+
+/* ── Liquid Glass + 全站缓动 token（2026-12-30 动效打磨） ─────────────
+   液态玻璃：高饱和背景模糊 + 顶部镜面高光 + 内侧折射边缘。
+   自研实现（参考 Liquid Glass 的透镜质感），不引入 SVG 位移滤镜，
+   避免 Safari 性能与文字弯折可读性问题。 */
+:root {
+  --ease-apple: cubic-bezier(0.32, 0.72, 0, 1);
+  --ease-apple-soft: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.liquid-glass {
+  position: relative;
+  backdrop-filter: blur(22px) saturate(180%);
+  -webkit-backdrop-filter: blur(22px) saturate(180%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.35),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.08),
+    inset 1px 0 0 rgba(255, 255, 255, 0.12),
+    inset -1px 0 0 rgba(255, 255, 255, 0.12),
+    0 24px 60px rgba(0, 0, 0, 0.28);
+}
+
+.liquid-glass::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.22) 0%,
+    rgba(255, 255, 255, 0.04) 38%,
+    transparent 62%
+  );
+}
+
+.liquid-glass-light {
+  backdrop-filter: blur(22px) saturate(180%);
+  -webkit-backdrop-filter: blur(22px) saturate(180%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.65),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.04),
+    0 8px 32px rgba(0, 0, 0, 0.08);
+}
+
+/* 数字逐位滚动时等宽对齐，百分号/冒号不跳动 */
+.number-flow-tabular {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+}
