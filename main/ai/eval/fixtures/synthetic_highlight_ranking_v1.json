@@ -1,0 +1,28 @@
+{
+  "schema_version": "kwils-highlight-ranking-fixture-v1",
+  "dataset_id": "synthetic_highlight_ranking_v1",
+  "dataset_name": "合成高光候选排序夹具（测试版）",
+  "is_synthetic": true,
+  "data_origin": "synthetic_fixture",
+  "license_cleared": false,
+  "warning": "仅用于单元测试排序规则；非真实比赛数据，未测量实际高光质量。",
+  "rallies": [
+    {
+      "rally_id": "synthetic-long-rally",
+      "duration_sec": 24.0,
+      "strokes": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]
+    },
+    {
+      "rally_id": "synthetic-match-point",
+      "duration_sec": 4.0,
+      "scorer": "B",
+      "is_critical_point": true,
+      "critical_point_tags": ["match_point"]
+    },
+    {
+      "rally_id": "synthetic-short-rally",
+      "duration_sec": 3.0,
+      "scorer": "A"
+    }
+  ]
+}
