@@ -1699,7 +1699,7 @@ private struct ProfileAssetDetailView<SportsDestination: View>: View {
 
     private func primaryActionLabel(_ title: String) -> some View {
         Text(title)
-            .font(.system(size: 14, weight: .bold))
+            .font(.subheadline.weight(.bold))
             .foregroundStyle(ReferenceDesign.ink)
             .frame(maxWidth: .infinity)
             .frame(height: 44)
@@ -1708,7 +1708,7 @@ private struct ProfileAssetDetailView<SportsDestination: View>: View {
 
     private func secondaryActionLabel(_ title: String) -> some View {
         Text(title)
-            .font(.system(size: 14, weight: .semibold))
+            .font(.subheadline.weight(.semibold))
             .foregroundStyle(ReferenceDesign.ink)
             .frame(maxWidth: .infinity)
             .frame(height: 44)
@@ -1717,7 +1717,7 @@ private struct ProfileAssetDetailView<SportsDestination: View>: View {
 
     private func returnActionLabel(_ title: String) -> some View {
         Text(title)
-            .font(.system(size: 13, weight: .medium))
+            .font(.footnote.weight(.medium))
             .foregroundStyle(ReferenceDesign.secondary)
             .frame(maxWidth: .infinity)
             .frame(height: 38)
@@ -1966,22 +1966,22 @@ private struct ProfileSettingsDetailView: View {
                 VStack(alignment: .leading, spacing: 14) {
                     HStack {
                         Text("架机位引导（本地生效）")
-                            .font(.system(size: 16, weight: .bold))
+                            .font(.callout.weight(.bold))
                             .foregroundStyle(ReferenceDesign.ink)
                         Spacer()
                         Text(recordingSummary.detailSummaryText)
-                            .font(.system(size: 11, weight: .semibold))
+                            .font(.caption2.weight(.semibold))
                             .foregroundStyle(ReferenceDesign.secondary)
                             .multilineTextAlignment(.trailing)
                     }
 
                     Toggle("显示架机位参考线", isOn: framingBinding(\.isGuideVisible))
-                        .font(.system(size: 14, weight: .medium))
+                        .font(.subheadline.weight(.medium))
 
                     if framingPreferences.isGuideVisible {
                         HStack {
                             Text("边线模式")
-                                .font(.system(size: 14, weight: .medium))
+                                .font(.subheadline.weight(.medium))
                             Spacer()
                             Picker("边线模式", selection: framingBinding(\.courtLineMode)) {
                                 ForEach(CaptureCourtLineMode.allCases, id: \.self) { mode in
@@ -1994,7 +1994,7 @@ private struct ProfileSettingsDetailView: View {
 
                         HStack {
                             Text("机位视角")
-                                .font(.system(size: 14, weight: .medium))
+                                .font(.subheadline.weight(.medium))
                             Spacer()
                             Picker("机位视角", selection: framingBinding(\.mountPerspective)) {
                                 ForEach(CaptureCameraMountPerspective.allCases, id: \.self) { perspective in
@@ -2006,10 +2006,10 @@ private struct ProfileSettingsDetailView: View {
                         }
 
                         Toggle("显示取景安全区", isOn: framingBinding(\.showsSafeZone))
-                            .font(.system(size: 14, weight: .medium))
+                            .font(.subheadline.weight(.medium))
 
                         Text(framingPreferences.mountPerspective.heightRecommendation)
-                            .font(.system(size: 11))
+                            .font(.caption2)
                             .foregroundStyle(ReferenceDesign.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -2020,7 +2020,7 @@ private struct ProfileSettingsDetailView: View {
                         framingStore.reset()
                         framingPreferences = .default
                     }
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.footnote.weight(.semibold))
                     .foregroundStyle(ReferenceDesign.secondary)
                     .disabled(framingPreferences == .default)
                 }
@@ -2030,14 +2030,14 @@ private struct ProfileSettingsDetailView: View {
             ReferenceCard {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("只读默认规格与保障")
-                        .font(.system(size: 16, weight: .bold))
+                        .font(.callout.weight(.bold))
                         .foregroundStyle(ReferenceDesign.ink)
                     detailRow("目标规格", recordingSummary.videoProfileTitle)
                     detailRow("切换状态", "固定默认（暂不支持手动修改）")
                     detailRow("音频保护", "麦克风不可用时自动保持无声录像")
                     Divider()
                     Text("AI 失败、网络断开或云服务异常都不会阻止本地录像完成。")
-                        .font(.system(size: 12))
+                        .font(.caption)
                         .foregroundStyle(ReferenceDesign.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -2067,7 +2067,7 @@ private struct ProfileSettingsDetailView: View {
                     showClearCacheConfirm = true
                 } label: {
                     Text(isClearingCache ? "正在清理…" : "清理可释放缓存")
-                        .font(.system(size: 14, weight: .bold))
+                        .font(.subheadline.weight(.bold))
                         .foregroundStyle(summary.canClear && !isBusy ? ReferenceDesign.ink : ReferenceDesign.secondary)
                         .frame(maxWidth: .infinity)
                         .frame(height: 44)
@@ -2099,21 +2099,21 @@ private struct ProfileSettingsDetailView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     HStack(alignment: .firstTextBaseline) {
                         Text("可清理磁盘缓存")
-                            .font(.system(size: 15, weight: .bold))
+                            .font(.subheadline.weight(.bold))
                             .foregroundStyle(ReferenceDesign.ink)
                         Spacer()
                         if isCacheLoading && cacheSummary == nil {
                             ProgressView()
                         } else {
                             Text(ProfileLocalCacheService.formatBytes(summary.totalPurgeableBytes))
-                                .font(.system(size: 22, weight: .bold, design: .rounded))
+                                .font(.title2.weight(.bold))
                                 .foregroundStyle(ReferenceDesign.ink)
                         }
                     }
 
                     if let cacheStatusMessage {
                         Text(cacheStatusMessage)
-                            .font(.system(size: 12, weight: .semibold))
+                            .font(.caption.weight(.semibold))
                             .foregroundStyle(ReferenceDesign.limeDark)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -2124,15 +2124,15 @@ private struct ProfileSettingsDetailView: View {
                         VStack(alignment: .leading, spacing: 3) {
                             HStack {
                                 Text(item.category.title)
-                                    .font(.system(size: 13, weight: .semibold))
+                                    .font(.footnote.weight(.semibold))
                                     .foregroundStyle(ReferenceDesign.ink)
                                 Spacer()
                                 Text(ProfileLocalCacheService.formatBytes(item.bytes))
-                                    .font(.system(size: 13, weight: .bold, design: .monospaced))
+                                    .font(.footnote.monospacedDigit().weight(.bold))
                                     .foregroundStyle(ReferenceDesign.ink)
                             }
                             Text("\(item.category.subtitle) · \(item.fileCount) 项")
-                                .font(.system(size: 11))
+                                .font(.caption2)
                                 .foregroundStyle(ReferenceDesign.secondary)
                         }
                     }
@@ -2144,15 +2144,15 @@ private struct ProfileSettingsDetailView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
                         Label("受保护的本地录像与分析", systemImage: "lock.shield")
-                            .font(.system(size: 14, weight: .bold))
+                            .font(.subheadline.weight(.bold))
                             .foregroundStyle(ReferenceDesign.ink)
                         Spacer()
                         Text(ProfileLocalCacheService.formatBytes(summary.protectedMediaBytes))
-                            .font(.system(size: 13, weight: .bold, design: .monospaced))
+                            .font(.footnote.monospacedDigit().weight(.bold))
                             .foregroundStyle(ReferenceDesign.secondary)
                     }
                     Text("Application Support 下的 KwilsMedia、Sessions（原片与记分分析）和 KwilsMediaExports 不会计入可清理缓存，也不会被删除。")
-                        .font(.system(size: 11))
+                        .font(.caption2)
                         .foregroundStyle(ReferenceDesign.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -2190,7 +2190,7 @@ private struct ProfileSettingsDetailView: View {
 
             if let diagnosticCopyMessage {
                 Text(diagnosticCopyMessage)
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.caption.weight(.semibold))
                     .foregroundStyle(ReferenceDesign.limeDark)
                     .padding(.horizontal, 4)
             }
@@ -2198,10 +2198,10 @@ private struct ProfileSettingsDetailView: View {
             ReferenceCard {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("基础诊断信息（无敏感凭据）")
-                        .font(.system(size: 15, weight: .bold))
+                        .font(.subheadline.weight(.bold))
                         .foregroundStyle(ReferenceDesign.ink)
                     Text(diagnostic.formattedText)
-                        .font(.system(size: 12, design: .monospaced))
+                        .font(.caption.monospaced())
                         .foregroundStyle(ReferenceDesign.secondary)
                         .textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
@@ -2249,7 +2249,7 @@ private struct ProfileSettingsDetailView: View {
 
     private func settingsPrimaryButtonLabel(_ title: String) -> some View {
         Text(title)
-            .font(.system(size: 14, weight: .bold))
+            .font(.subheadline.weight(.bold))
             .foregroundStyle(ReferenceDesign.ink)
             .frame(maxWidth: .infinity)
             .frame(height: 44)
@@ -2258,7 +2258,7 @@ private struct ProfileSettingsDetailView: View {
 
     private func settingsSecondaryButtonLabel(_ title: String) -> some View {
         Text(title)
-            .font(.system(size: 14, weight: .semibold))
+            .font(.subheadline.weight(.semibold))
             .foregroundStyle(ReferenceDesign.ink)
             .frame(maxWidth: .infinity)
             .frame(height: 44)
@@ -2267,7 +2267,7 @@ private struct ProfileSettingsDetailView: View {
 
     private func settingsReturnButtonLabel(_ title: String) -> some View {
         Text(title)
-            .font(.system(size: 13, weight: .medium))
+            .font(.footnote.weight(.medium))
             .foregroundStyle(ReferenceDesign.secondary)
             .frame(maxWidth: .infinity)
             .frame(height: 38)

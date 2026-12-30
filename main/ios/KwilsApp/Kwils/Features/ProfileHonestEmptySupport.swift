@@ -499,19 +499,19 @@ struct ProfileHonestEmptyCard<Actions: View>: View {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(alignment: .top, spacing: 12) {
                     Image(systemName: kind.icon)
-                        .font(.system(size: 22, weight: .semibold))
+                        .font(.title2.weight(.semibold))
                         .foregroundStyle(ReferenceDesign.ink)
                         .frame(width: 46, height: 46)
                         .background(ReferenceDesign.canvas, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
                     VStack(alignment: .leading, spacing: 6) {
                         HStack(spacing: 8) {
                             Text(kind.title)
-                                .font(.system(size: 18, weight: .bold))
+                                .font(.headline.weight(.bold))
                                 .foregroundStyle(ReferenceDesign.ink)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                         Text(kind.badgeText)
-                            .font(.system(size: 11, weight: .bold))
+                            .font(.caption2.weight(.bold))
                             .foregroundStyle(ReferenceDesign.secondary)
                             .padding(.horizontal, 9)
                             .padding(.vertical, 3)
@@ -521,7 +521,7 @@ struct ProfileHonestEmptyCard<Actions: View>: View {
                 }
 
                 Text(subtitle ?? kind.reason)
-                    .font(.system(size: 13))
+                    .font(.footnote)
                     .foregroundStyle(ReferenceDesign.secondary)
                     .fixedSize(horizontal: false, vertical: true)
 
