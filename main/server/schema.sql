@@ -349,6 +349,12 @@ CREATE TABLE IF NOT EXISTS cloud_coach_monthly_usage (
   updated_at TEXT NOT NULL
 ) STRICT;
 
+CREATE TABLE IF NOT EXISTS cloud_coach_amd_daily_usage (
+  day TEXT PRIMARY KEY,
+  used_pts INTEGER NOT NULL DEFAULT 0 CHECK (used_pts >= 0),
+  updated_at TEXT NOT NULL
+) STRICT;
+
 CREATE TABLE IF NOT EXISTS cloud_coach_cache (
   cache_key TEXT PRIMARY KEY,
   result_json TEXT NOT NULL,

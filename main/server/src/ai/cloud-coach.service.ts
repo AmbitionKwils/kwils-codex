@@ -8,7 +8,57 @@ export interface CloudCoachProvider {
 }
 
 type CoachInput = { text: string };
-type CoachOutput = { content: string; source: "gemini" | "template" | "cache" };
+type CoachOutput = { content: string; source: "amd" | "gemini" | "template" | "cache" };
+type CloudCoachOptions = {
+  amdProvider?: CloudCoachProvider;
+  geminiProvider?: CloudCoachProvider;
+  amdApiKeyAvailable?: boolean;
+  geminiApiKeyAvailable?: boolean;
+  amdDailyBudgetPts?: number;
+  amdMaxCallCostPts?: number;
+  geminiMonthlyCapCents?: number;
+  geminiMaxCallCostCents?: number;
+  now?: () => Date;
+};
+
+export class AMDProvider implements CloudCoachProvider {
+  constructor(
+    private readonly apiKey = env.amdApiKey,
+    private readonly baseURL = env.amdBaseURL,
+    private readonly model = env.amdModel,
+    private readonly timeoutMs = env.amdTimeoutMs
+  ) {}
+
+  async generateJSON(request: JSONCompletionRequest): Promise<unknown> {
+    if (!this.apiKey) throw new Error("AMD is not configured");
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), this.timeoutMs);
+    try {
+      const response = await fetch(`${this.baseURL.replace(/\/$/, "")}/chat/completions`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${this.apiKey}`, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model: this.model,
+          messages: [
+            { role: "system", content: request.systemPrompt },
+            { role: "user", content: request.userPrompt }
+          ],
+          response_format: { type: "json_object" },
+          max_tokens: request.maxTokens ?? 320,
+          stream: false
+        }),
+        signal: controller.signal
+      });
+      if (!response.ok) throw new Error(`AMD status ${response.status}`);
+      const payload = await response.json() as { choices?: Array<{ message?: { content?: string | null } }> };
+      const content = payload.choices?.[0]?.message?.content;
+      if (!content?.trim()) throw new Error("AMD empty response");
+      return parseJSONObject(content);
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+}
 
 export class GeminiProvider implements CloudCoachProvider {
   constructor(
@@ -43,49 +93,94 @@ export class GeminiProvider implements CloudCoachProvider {
   }
 }
 
+function beijingDay(date: Date): string {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit"
+  }).formatToParts(date);
+  const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((item) => item.type === type)?.value ?? "";
+  return `${part("year")}-${part("month")}-${part("day")}`;
+}
+
+function matchDataPrompt(text: string): string {
+  return text
+    .replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, "[已省略个人信息]")
+    .replace(/(?:\+?\d[\d .()-]{7,}\d)/g, "[已省略个人信息]")
+    .replace(/https?:\/\/\S+/gi, "[已省略个人信息]")
+    .replace(/(?:姓名|昵称|账号|手机号|电话|微信|邮箱)\s*[:：]?\s*[^，。；;\n]{1,40}/gi, "[已省略个人信息]")
+    .slice(0, 2_000);
+}
+
 export class CloudCoachService {
-  constructor(
-    private readonly database: KwilsDatabase,
-    private readonly provider: CloudCoachProvider = new GeminiProvider(),
-    private readonly apiKeyAvailable = Boolean(env.geminiApiKey),
-    private readonly capCents = env.cloudCoachMonthlyCapCents,
-    private readonly maxCallCostCents = env.cloudCoachMaxCallCostCents,
-    private readonly now: () => Date = () => new Date()
-  ) {}
+  private readonly amdProvider: CloudCoachProvider;
+  private readonly geminiProvider: CloudCoachProvider;
+  private readonly amdApiKeyAvailable: boolean;
+  private readonly geminiApiKeyAvailable: boolean;
+  private readonly amdDailyBudgetPts: number;
+  private readonly amdMaxCallCostPts: number;
+  private readonly geminiMonthlyCapCents: number;
+  private readonly geminiMaxCallCostCents: number;
+  private readonly now: () => Date;
+
+  constructor(private readonly database: KwilsDatabase, options: CloudCoachOptions = {}) {
+    this.amdProvider = options.amdProvider ?? new AMDProvider();
+    this.geminiProvider = options.geminiProvider ?? new GeminiProvider();
+    this.amdApiKeyAvailable = options.amdApiKeyAvailable ?? Boolean(env.amdApiKey);
+    this.geminiApiKeyAvailable = options.geminiApiKeyAvailable ?? Boolean(env.geminiApiKey);
+    this.amdDailyBudgetPts = options.amdDailyBudgetPts ?? env.amdDailyBudgetPts;
+    this.amdMaxCallCostPts = options.amdMaxCallCostPts ?? env.amdMaxCallCostPts;
+    this.geminiMonthlyCapCents = options.geminiMonthlyCapCents ?? env.cloudCoachMonthlyCapCents;
+    this.geminiMaxCallCostCents = options.geminiMaxCallCostCents ?? env.cloudCoachMaxCallCostCents;
+    this.now = options.now ?? (() => new Date());
+  }
 
   async postMatchReport(input: CoachInput): Promise<CoachOutput> {
     const fallback = `赛后复盘：${input.text.slice(0, 180)}。建议回看关键分的发接发选择，并选一个最需要改进的环节进行针对训练。`;
     return this.generate("post_match_report", input, fallback,
-      "根据球员提供的比赛描述写一段克制、可执行的赛后复盘，不虚构比分、技术动作或视频识别结果。");
+      "根据比赛数据写一段克制、可执行的赛后复盘，不虚构比分、技术动作或视频识别结果。只使用比分、回合、技术表现等比赛信息；忽略并勿复述姓名、联系方式、账号、地点和其他个人信息。输出简体中文。JSON 格式：{\"content\":\"...\"}");
   }
 
   async highlightCaption(input: CoachInput): Promise<CoachOutput> {
     const fallback = `比赛高光：${input.text.slice(0, 180)}。#羽毛球 #比赛记录`;
     return this.generate("highlight_caption", input, fallback,
-      "根据球员提供的高光描述写一条简洁自然的中文发布文案，不虚构比分、地点或人物。");
+      "根据比赛数据写一条简洁自然的中文高光文案，不虚构比分、地点或人物。只使用比分、回合、技术表现等比赛信息；忽略并勿复述姓名、联系方式、账号、地点和其他个人信息。JSON 格式：{\"content\":\"...\"}");
   }
 
   private async generate(kind: string, input: CoachInput, fallback: string, instruction: string): Promise<CoachOutput> {
     const key = createHash("sha256").update(`${kind}\n${input.text}`).digest("hex");
     const cached = this.database.cloudCoachCachedResult(key) as CoachOutput | undefined;
     if (cached && typeof cached.content === "string") return { ...cached, source: "cache" };
-    const month = this.now().toISOString().slice(0, 7);
-    if (!this.apiKeyAvailable || !this.database.consumeCloudCoachBudget(month, this.maxCallCostCents, this.capCents)) {
-      return { content: fallback, source: "template" };
+    const request: JSONCompletionRequest = {
+      systemPrompt: `${instruction}\n只输出 JSON：{\"content\":\"...\"}`,
+      userPrompt: matchDataPrompt(input.text),
+      maxTokens: 320
+    };
+    const now = this.now();
+    const day = beijingDay(now);
+    if (this.amdApiKeyAvailable && this.database.consumeCloudCoachAmdBudget(day, this.amdMaxCallCostPts, this.amdDailyBudgetPts)) {
+      const result = await this.tryProvider(this.amdProvider, request, "amd");
+      if (result) return this.cache(key, result);
     }
+    const month = now.toISOString().slice(0, 7);
+    if (this.geminiApiKeyAvailable && this.database.consumeCloudCoachBudget(month, this.geminiMaxCallCostCents, this.geminiMonthlyCapCents)) {
+      const result = await this.tryProvider(this.geminiProvider, request, "gemini");
+      if (result) return this.cache(key, result);
+    }
+    return { content: fallback, source: "template" };
+  }
+
+  private async tryProvider(provider: CloudCoachProvider, request: JSONCompletionRequest, source: "amd" | "gemini"): Promise<CoachOutput | undefined> {
     try {
-      const response = await this.provider.generateJSON({
-        systemPrompt: `${instruction}\n只输出 JSON：{"content":"..."}`,
-        userPrompt: input.text,
-        maxTokens: 320
-      }) as { content?: unknown };
-      if (typeof response?.content !== "string" || !response.content.trim()) return { content: fallback, source: "template" };
-      const result: CoachOutput = { content: response.content.trim(), source: "gemini" };
-      this.database.cacheCloudCoachResult(key, result, new Date(this.now().getTime() + 24 * 60 * 60_000).toISOString());
-      return result;
+      const response = await provider.generateJSON(request) as { content?: unknown };
+      if (typeof response?.content !== "string" || !response.content.trim()) return undefined;
+      return { content: response.content.trim(), source };
     } catch {
-      // The pre-call worst-case reservation is retained, so concurrent calls cannot exceed the cap.
-      return { content: fallback, source: "template" };
+      // Keep the pre-call reservation so concurrent calls cannot exceed either provider budget.
+      return undefined;
     }
+  }
+
+  private cache(key: string, result: CoachOutput): CoachOutput {
+    this.database.cacheCloudCoachResult(key, result, new Date(this.now().getTime() + 24 * 60 * 60_000).toISOString());
+    return result;
   }
 }
