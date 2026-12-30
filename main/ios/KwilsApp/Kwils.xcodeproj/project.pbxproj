@@ -46,6 +46,8 @@
 		64984F473EA25F3F6903EB42 /* AppStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA1E9A06AE04054B4F3791EA /* AppStoreTests.swift */; };
 		C0AA5E01C0FFEE0000000011 /* CommunityHighlightPrefill.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0AA5E01C0FFEE0000000012 /* CommunityHighlightPrefill.swift */; };
 		C0AA5E01C0FFEE0000000013 /* CommunityHighlightPrefillTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0AA5E01C0FFEE0000000014 /* CommunityHighlightPrefillTests.swift */; };
+		A7C5E0000000000000000001 /* HighlightExportPlan.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7C5E0000000000000000002 /* HighlightExportPlan.swift */; };
+		A7C5E0000000000000000003 /* HighlightExportPlanTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7C5E0000000000000000004 /* HighlightExportPlanTests.swift */; };
 		C0AA5E01C0FFEE0000000001 /* CommunityPhase5Tests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0AA5E01C0FFEE0000000002 /* CommunityPhase5Tests.swift */; };
 		65B3352C999CEFDB8F300491 /* LocalHighlightExporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 624CE908EBE467D9ACC2B90B /* LocalHighlightExporter.swift */; };
 		66154AA594B8FCCDA7245446 /* HomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BABD9A49DAA94FF3707EFB7D /* HomeView.swift */; };
@@ -234,6 +236,8 @@
 		CA07F473ED84CF7E011D5F79 /* BackendInfrastructure.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackendInfrastructure.swift; sourceTree = "<group>"; };
 		CD2C1AFAC7006DAA2C77BCAF /* AIService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIService.swift; sourceTree = "<group>"; };
 		C0AA5E01C0FFEE0000000012 /* CommunityHighlightPrefill.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommunityHighlightPrefill.swift; sourceTree = "<group>"; };
+		A7C5E0000000000000000002 /* HighlightExportPlan.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HighlightExportPlan.swift; sourceTree = "<group>"; };
+		A7C5E0000000000000000004 /* HighlightExportPlanTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HighlightExportPlanTests.swift; sourceTree = "<group>"; };
 		CDB9484BBEDCB140009274CC /* CommunityPublishingContracts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommunityPublishingContracts.swift; sourceTree = "<group>"; };
 		CF49B0F422F285CCFF179C28 /* AIViewModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIViewModels.swift; sourceTree = "<group>"; };
 		D4A000000000000000000002 /* SessionAnalysisReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionAnalysisReader.swift; sourceTree = "<group>"; };
@@ -365,6 +369,7 @@
 			isa = PBXGroup;
 			children = (
 				C0AA5E01C0FFEE0000000012 /* CommunityHighlightPrefill.swift */,
+				A7C5E0000000000000000002 /* HighlightExportPlan.swift */,
 				CDB9484BBEDCB140009274CC /* CommunityPublishingContracts.swift */,
 				E8327F3491287D073E444784 /* CreatorStudioContracts.swift */,
 				7BF6E8B322BF1740536565BE /* MediaProcessingJob.swift */,
@@ -410,6 +415,7 @@
 				FA1E9A06AE04054B4F3791EA /* AppStoreTests.swift */,
 				B2F5C0DE0000000000000004 /* BWFScoreEngineTests.swift */,
 				C0AA5E01C0FFEE0000000014 /* CommunityHighlightPrefillTests.swift */,
+				A7C5E0000000000000000004 /* HighlightExportPlanTests.swift */,
 				C0AA5E01C0FFEE0000000002 /* CommunityPhase5Tests.swift */,
 				642840DA7E9DD918B31241E6 /* EdgeGatewayTests.swift */,
 				D4B000000000000000000004 /* MediaReplayRallyFilterTests.swift */,
@@ -685,6 +691,7 @@
 				6DFA0F7A0B493D224E71242E /* CaptureSources.swift in Sources */,
 				2C73F68B3BFA4AE2BA6A530A /* CaptureStudioView.swift in Sources */,
 				C0AA5E01C0FFEE0000000011 /* CommunityHighlightPrefill.swift in Sources */,
+				A7C5E0000000000000000001 /* HighlightExportPlan.swift in Sources */,
 				567FA0591EA81EAEA33B399C /* CommunityPublishingContracts.swift in Sources */,
 				FB26EB6879A9FB945F869673 /* CommunityView.swift in Sources */,
 				4588F007E366E4805FCA6529 /* CourtCalibration.swift in Sources */,
@@ -768,6 +775,7 @@
 				64984F473EA25F3F6903EB42 /* AppStoreTests.swift in Sources */,
 				B2F5C0DE0000000000000003 /* BWFScoreEngineTests.swift in Sources */,
 				C0AA5E01C0FFEE0000000013 /* CommunityHighlightPrefillTests.swift in Sources */,
+				A7C5E0000000000000000003 /* HighlightExportPlanTests.swift in Sources */,
 				C0AA5E01C0FFEE0000000001 /* CommunityPhase5Tests.swift in Sources */,
 				7244ECE1887FC0D6F55BAA1A /* EdgeGatewayTests.swift in Sources */,
 				D4B000000000000000000003 /* MediaReplayRallyFilterTests.swift in Sources */,
