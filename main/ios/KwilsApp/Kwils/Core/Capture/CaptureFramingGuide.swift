@@ -66,6 +66,93 @@ enum CaptureCameraMountPerspective: String, Codable, CaseIterable, Hashable, Sen
     }
 }
 
+/// 架机位引导模式；桩式参数记录与现有手动对齐框互不覆盖。
+enum CaptureCameraMountMode: String, Codable, CaseIterable, Hashable, Sendable {
+    case manualAlignment
+    case pile
+
+    var title: String {
+        switch self {
+        case .manualAlignment: "手动对齐"
+        case .pile: "立桩机位"
+        }
+    }
+}
+
+/// 桩式机位刻度。当前高度刻度范围为 1.8–3.2 米，硬件核对前不代表设备实测高度。
+enum CapturePileCameraScale {
+    static let heightsMeters: [Double] = (18...32).map { Double($0) / 10 }
+    static let pitchDegrees: ClosedRange<Int> = -45...45
+
+    static func normalizedHeight(_ value: Double) -> Double {
+        let bounded = min(max(value, heightsMeters[0]), heightsMeters[heightsMeters.count - 1])
+        return (bounded * 10).rounded() / 10
+    }
+
+    static func normalizedPitch(_ value: Int) -> Int {
+        min(max(value, pitchDegrees.lowerBound), pitchDegrees.upperBound)
+    }
+}
+
+struct CapturePileCameraCalibration: Codable, Equatable, Hashable, Sendable {
+    let venueName: String
+    let heightMeters: Double
+    let pitchDegrees: Int
+
+    init(venueName: String, heightMeters: Double, pitchDegrees: Int) {
+        self.venueName = venueName.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.heightMeters = CapturePileCameraScale.normalizedHeight(heightMeters)
+        self.pitchDegrees = CapturePileCameraScale.normalizedPitch(pitchDegrees)
+    }
+}
+
+/// 按场馆名称在本机保存可复用的桩式机位标定记录。
+final class CapturePileCameraCalibrationStore {
+    static let defaultKey = "kwils.record.pile-camera.calibrations.v1"
+
+    private let defaults: UserDefaults
+    private let key: String
+
+    init(defaults: UserDefaults = .standard, key: String = CapturePileCameraCalibrationStore.defaultKey) {
+        self.defaults = defaults
+        self.key = key
+    }
+
+    func calibration(for venueName: String) -> CapturePileCameraCalibration? {
+        let normalized = Self.normalizedVenueKey(venueName)
+        guard !normalized.isEmpty else { return nil }
+        return loadAll()[normalized]
+    }
+
+    var savedVenueNames: [String] {
+        loadAll().values.map(\.venueName).sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+    }
+
+    @discardableResult
+    func save(_ calibration: CapturePileCameraCalibration) -> Bool {
+        let name = calibration.venueName
+        let normalized = Self.normalizedVenueKey(name)
+        guard !normalized.isEmpty else { return false }
+        var records = loadAll()
+        records[normalized] = calibration
+        guard let data = try? JSONEncoder().encode(records) else { return false }
+        defaults.set(data, forKey: key)
+        return true
+    }
+
+    private func loadAll() -> [String: CapturePileCameraCalibration] {
+        guard let data = defaults.data(forKey: key),
+              let records = try? JSONDecoder().decode([String: CapturePileCameraCalibration].self, from: data) else {
+            return [:]
+        }
+        return records
+    }
+
+    private static func normalizedVenueKey(_ name: String) -> String {
+        name.trimmingCharacters(in: .whitespacesAndNewlines).folding(options: [.caseInsensitive], locale: .current)
+    }
+}
+
 /// BWF 标准羽毛球场地比例常量（13.40m × 6.10m / 单打宽 5.18m）。
 enum BadmintonCourtStandardDimensions {
     static let fullLengthMeters: Double = 13.40
@@ -102,6 +189,10 @@ struct CaptureFramingGuidePreferences: Codable, Equatable, Hashable, Sendable {
     var mountPerspective: CaptureCameraMountPerspective
     var showsSafeZone: Bool
     var isChecklistExpanded: Bool
+    var mountMode: CaptureCameraMountMode
+    var pileHeightMeters: Double
+    var pilePitchDegrees: Int
+    var selectedPileVenueName: String
 
     static let `default` = CaptureFramingGuidePreferences(
         isGuideVisible: true,
@@ -116,13 +207,21 @@ struct CaptureFramingGuidePreferences: Codable, Equatable, Hashable, Sendable {
         courtLineMode: CaptureCourtLineMode = .doubles,
         mountPerspective: CaptureCameraMountPerspective = .baselineElevated,
         showsSafeZone: Bool = true,
-        isChecklistExpanded: Bool = false
+        isChecklistExpanded: Bool = false,
+        mountMode: CaptureCameraMountMode = .manualAlignment,
+        pileHeightMeters: Double = 2.4,
+        pilePitchDegrees: Int = 0,
+        selectedPileVenueName: String = ""
     ) {
         self.isGuideVisible = isGuideVisible
         self.courtLineMode = courtLineMode
         self.mountPerspective = mountPerspective
         self.showsSafeZone = showsSafeZone
         self.isChecklistExpanded = isChecklistExpanded
+        self.mountMode = mountMode
+        self.pileHeightMeters = CapturePileCameraScale.normalizedHeight(pileHeightMeters)
+        self.pilePitchDegrees = CapturePileCameraScale.normalizedPitch(pilePitchDegrees)
+        self.selectedPileVenueName = selectedPileVenueName
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -131,6 +230,10 @@ struct CaptureFramingGuidePreferences: Codable, Equatable, Hashable, Sendable {
         case mountPerspective
         case showsSafeZone
         case isChecklistExpanded
+        case mountMode
+        case pileHeightMeters
+        case pilePitchDegrees
+        case selectedPileVenueName
     }
 
     init(from decoder: Decoder) throws {
@@ -141,6 +244,10 @@ struct CaptureFramingGuidePreferences: Codable, Equatable, Hashable, Sendable {
         self.mountPerspective = try container.decodeIfPresent(CaptureCameraMountPerspective.self, forKey: .mountPerspective) ?? defaults.mountPerspective
         self.showsSafeZone = try container.decodeIfPresent(Bool.self, forKey: .showsSafeZone) ?? defaults.showsSafeZone
         self.isChecklistExpanded = try container.decodeIfPresent(Bool.self, forKey: .isChecklistExpanded) ?? defaults.isChecklistExpanded
+        self.mountMode = try container.decodeIfPresent(CaptureCameraMountMode.self, forKey: .mountMode) ?? defaults.mountMode
+        self.pileHeightMeters = CapturePileCameraScale.normalizedHeight(try container.decodeIfPresent(Double.self, forKey: .pileHeightMeters) ?? defaults.pileHeightMeters)
+        self.pilePitchDegrees = CapturePileCameraScale.normalizedPitch(try container.decodeIfPresent(Int.self, forKey: .pilePitchDegrees) ?? defaults.pilePitchDegrees)
+        self.selectedPileVenueName = try container.decodeIfPresent(String.self, forKey: .selectedPileVenueName) ?? defaults.selectedPileVenueName
     }
 }
 
