@@ -57,12 +57,12 @@ jobs:
             sudo xcode-select -s "${XCODE_26}/Contents/Developer"
           fi
           xcodebuild -version
-          XCODE_MAJOR="$(xcodebuild -version | head -n 1 | awk '{print $2}' | cut -d. -f1)"
+          XCODE_MAJOR="$(xcodebuild -version | awk 'NR==1' | awk '{print $2}' | cut -d. -f1)"
           if [ "${XCODE_MAJOR}" -lt 26 ]; then
-            echo "::error::Xcode 26+ SDK is required (found Xcode $(xcodebuild -version | head -n 1 | awk '{print $2}'))."
+            echo "::error::Xcode 26+ SDK is required (found Xcode $(xcodebuild -version | awk 'NR==1' | awk '{print $2}'))."
             exit 1
           fi
-          XCODE_VERSION="$(xcodebuild -version | head -n 1 | tr ' ' '-')"
+          XCODE_VERSION="$(xcodebuild -version | awk 'NR==1' | tr ' ' '-')"
           echo "xcode_version=${XCODE_VERSION}" >> "$GITHUB_OUTPUT"
 
           xcrun simctl list devices available iPhone
