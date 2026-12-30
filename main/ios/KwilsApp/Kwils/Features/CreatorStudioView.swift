@@ -1,6 +1,7 @@
 import Observation
 import PhotosUI
 import SwiftUI
+import UniformTypeIdentifiers
 
 enum CreatorStudioEntry: Hashable, Sendable {
     case recordingSession(RecordingSession)
@@ -99,6 +100,7 @@ final class CreatorStudioRenderQueue {
 
 struct CreatorStudioView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(MediaStore.self) private var media
 
     let entry: CreatorStudioEntry
@@ -112,6 +114,7 @@ struct CreatorStudioView: View {
     @State private var sourceAsset: RecordingAsset?
     @State private var sessionAnalysis: SessionAnalysis?
     @State private var selectedClipID: UUID?
+    @State private var draggedClipID: UUID?
     @State private var coverImageItem: PhotosPickerItem?
     @State private var publishDraft: CommunityComposerDraftForm?
     @State private var publishPrefill: CommunityHighlightPrefill?
@@ -208,68 +211,197 @@ struct CreatorStudioView: View {
     private func statusCard(_ project: EditProject) -> some View {
         VStack(alignment: .leading, spacing: 7) {
             Text(statusTitle(project))
-                .font(.system(size: 16, weight: .bold))
+                .font(.headline.weight(.bold))
+                .foregroundStyle(Brand.textPrimary)
             if queue.isRendering(project.id) {
                 ProgressView(value: queue.progress[project.id] ?? 0)
+                    .tint(Brand.sport)
                 Text("渲染可在离开页面后继续。上传完成不等于发布完成。")
                     .font(.caption)
                     .foregroundStyle(ReferenceDesign.secondary)
             } else if let message = project.errorMessage {
-                Text(message).font(.caption).foregroundStyle(.red)
+                Text(message).font(.caption).foregroundStyle(Brand.statusCritical)
             } else {
                 Text("原始录像保持私有；这里只编辑和发布派生版本。")
                     .font(.caption)
                     .foregroundStyle(ReferenceDesign.secondary)
             }
         }
-        .creatorPanel()
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .kwilsLiquidGlass(cornerRadius: Radius.md, style: .floatingCard)
     }
 
     private func timelineSection(_ project: EditProject, sourceAsset: RecordingAsset) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Timeline").font(.system(size: 17, weight: .bold))
-            ForEach(videoClips(project)) { clip in
-                VStack(alignment: .leading, spacing: 9) {
-                    HStack {
-                        Button {
-                            selectedClipID = clip.id
-                        } label: {
-                            Text(clip.title ?? sourceAsset.title)
-                                .font(.system(size: 14, weight: .semibold))
-                                .foregroundStyle(ReferenceDesign.ink)
-                        }
-                        Spacer()
-                        Button { moveClip(clip.id, delta: -1) } label: { Image(systemName: "arrow.left") }
-                        Button { moveClip(clip.id, delta: 1) } label: { Image(systemName: "arrow.right") }
-                        Button(role: .destructive) { deleteClip(clip.id) } label: { Image(systemName: "trash") }
-                    }
-                    Text("\(time(clip.sourceIn)) → \(time(clip.sourceOut))")
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(ReferenceDesign.secondary)
-                    if selectedClipID == clip.id || (selectedClipID == nil && videoClips(project).first?.id == clip.id) {
-                        Text("起点").font(.caption)
-                        Slider(value: clipBinding(clip.id, edge: .start), in: 0...max(0.1, clip.sourceOut - 0.1))
-                            .accessibilityIdentifier("kwils.creator.trim.start")
-                        Text("终点").font(.caption)
-                        Slider(value: clipBinding(clip.id, edge: .end), in: min(sourceAsset.duration, clip.sourceIn + 0.1)...max(sourceAsset.duration, clip.sourceIn + 0.1))
-                            .accessibilityIdentifier("kwils.creator.trim.end")
-                    }
+        let clips = videoClips(project)
+
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: Space.xs) {
+                Text("高光片段顺序")
+                    .font(.headline.weight(.bold))
+                    .foregroundStyle(Brand.textPrimary)
+                Spacer(minLength: Space.xs)
+                if clips.count > 1 {
+                    Label("长按拖拽排序", systemImage: "hand.draw")
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(Brand.sport)
+                        .padding(.horizontal, Space.sm)
+                        .padding(.vertical, 4)
+                        .background(Brand.lime.opacity(0.18), in: Capsule())
                 }
-                .padding(12)
-                .background(.white, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
-            if videoClips(project).isEmpty {
-                Text("时间线为空。返回选择至少一个 Highlight。")
+
+            ForEach(clips) { clip in
+                timelineClipRow(clip: clip, clips: clips, sourceAsset: sourceAsset)
+            }
+
+            if clips.isEmpty {
+                Text("时间线为空，请返回选择至少一段高光回合。")
                     .font(.caption)
-                    .foregroundStyle(.red)
+                    .foregroundStyle(Brand.statusCritical)
             }
         }
         .creatorPanel()
     }
 
+    @ViewBuilder
+    private func timelineClipRow(
+        clip: TimelineClip,
+        clips: [TimelineClip],
+        sourceAsset: RecordingAsset
+    ) -> some View {
+        let isSelected = selectedClipID == clip.id || (selectedClipID == nil && clips.first?.id == clip.id)
+        let isDragged = draggedClipID == clip.id
+        let canMoveEarlier = KwilsReorderEngine.canMove(in: clips, id: clip.id, delta: -1)
+        let canMoveLater = KwilsReorderEngine.canMove(in: clips, id: clip.id, delta: 1)
+
+        let rowCard = VStack(alignment: .leading, spacing: 9) {
+            HStack(spacing: 6) {
+                if clips.count > 1 {
+                    Image(systemName: "line.3.horizontal")
+                        .font(.footnote.weight(.bold))
+                        .foregroundStyle(isDragged ? Brand.sport : Brand.textTertiary)
+                        .accessibilityHidden(true)
+                }
+
+                Button {
+                    KwilsMotion.perform(KwilsMotion.springLayout, reduceMotion: reduceMotion) {
+                        selectedClipID = clip.id
+                    }
+                } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(clip.title ?? sourceAsset.title)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(ReferenceDesign.ink)
+                            .lineLimit(1)
+                        Text("\(time(clip.sourceIn)) → \(time(clip.sourceOut))")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(ReferenceDesign.secondary)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+
+                if clips.count > 1 {
+                    Button {
+                        moveClip(clip.id, delta: -1)
+                    } label: {
+                        Image(systemName: "arrow.up")
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(canMoveEarlier ? Brand.textPrimary : Brand.textTertiary)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(KwilsPressButtonStyle())
+                    .disabled(!canMoveEarlier)
+                    .accessibilityLabel("前移片段 \(clip.title ?? sourceAsset.title)")
+
+                    Button {
+                        moveClip(clip.id, delta: 1)
+                    } label: {
+                        Image(systemName: "arrow.down")
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(canMoveLater ? Brand.textPrimary : Brand.textTertiary)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(KwilsPressButtonStyle())
+                    .disabled(!canMoveLater)
+                    .accessibilityLabel("后移片段 \(clip.title ?? sourceAsset.title)")
+                }
+
+                Button(role: .destructive) {
+                    KwilsMotion.perform(KwilsMotion.springLayout, reduceMotion: reduceMotion) {
+                        deleteClip(clip.id)
+                    }
+                } label: {
+                    Image(systemName: "trash")
+                        .font(.caption.weight(.bold))
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(KwilsPressButtonStyle())
+                .accessibilityLabel("删除片段 \(clip.title ?? sourceAsset.title)")
+            }
+
+            if isSelected {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("起点").font(.caption)
+                    Slider(value: clipBinding(clip.id, edge: .start), in: 0...max(0.1, clip.sourceOut - 0.1))
+                        .tint(Brand.sport)
+                        .accessibilityIdentifier("kwils.creator.trim.start")
+                    Text("终点").font(.caption)
+                    Slider(
+                        value: clipBinding(clip.id, edge: .end),
+                        in: min(sourceAsset.duration, clip.sourceIn + 0.1)...max(sourceAsset.duration, clip.sourceIn + 0.1)
+                    )
+                    .tint(Brand.sport)
+                    .accessibilityIdentifier("kwils.creator.trim.end")
+                }
+                .transition(reduceMotion ? .identity : .opacity)
+            }
+        }
+        .padding(12)
+        .background(Brand.surfaceAlt, in: RoundedRectangle(cornerRadius: Radius.sm, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: Radius.sm, style: .continuous)
+                .stroke(
+                    isDragged ? Brand.sport : (isSelected ? Brand.sport.opacity(0.45) : Brand.hairline),
+                    lineWidth: isDragged ? 1.5 : 1
+                )
+        }
+        .scaleEffect((!reduceMotion && isDragged) ? 1.015 : 1.0)
+        .animation(
+            KwilsMotion.resolve(KwilsMotion.springDrag, reduceMotion: reduceMotion),
+            value: isDragged
+        )
+
+        if clips.count > 1 {
+            rowCard
+                .onDrag {
+                    draggedClipID = clip.id
+                    return NSItemProvider(object: clip.id.uuidString as NSString)
+                }
+                .onDrop(
+                    of: [UTType.plainText],
+                    delegate: KwilsReorderDropDelegate(
+                        targetItem: clip,
+                        items: clips,
+                        draggedID: $draggedClipID,
+                        reduceMotion: reduceMotion
+                    ) { reorderedClips in
+                        applyClipOrder(reorderedClips.map(\.id))
+                    }
+                )
+        } else {
+            rowCard
+        }
+    }
+
     private func aspectSection(_ project: EditProject) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("画幅").font(.system(size: 17, weight: .bold))
+            Text("画幅").font(.headline.weight(.bold))
             Picker("画幅", selection: aspectBinding) {
                 Text("16:9").tag(AspectRatio.landscape16x9)
                 Text("9:16").tag(AspectRatio.portrait9x16)
@@ -278,8 +410,8 @@ struct CreatorStudioView: View {
             .accessibilityIdentifier("kwils.creator.aspect")
             if project.aspectRatio == .portrait9x16 {
                 Text(project.hasDirectorFraming
-                     ? "将使用 DirectorTimeline 的动态取景路径生成 9:16，不会回退为固定中央裁切。"
-                     : "当前没有可用的 AutoDirector 取景数据。请手动选择横向取景，避免固定中央裁切。")
+                     ? "将使用智能导播的动态取景路径生成 9:16，不会回退为固定中央裁切。"
+                     : "当前没有可用的自动导播取景数据。请手动选择横向取景，避免固定中央裁切。")
                     .font(.caption)
                     .foregroundStyle(ReferenceDesign.secondary)
                 if !project.hasDirectorFraming {
@@ -298,7 +430,7 @@ struct CreatorStudioView: View {
 
     private func coverSection(_ project: EditProject, sourceAsset: RecordingAsset) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("封面").font(.system(size: 17, weight: .bold))
+            Text("封面").font(.headline.weight(.bold))
             Picker("封面来源", selection: coverSourceBinding) {
                 Text("推荐帧").tag(EditProjectCoverSource.recommendedFrame)
                 Text("手动选帧").tag(EditProjectCoverSource.selectedFrame)
@@ -314,6 +446,7 @@ struct CreatorStudioView: View {
             } else if project.cover.source == .uploadedImage {
                 PhotosPicker(selection: $coverImageItem, matching: .images) {
                     Label(project.cover.uploadedImagePath == nil ? "选择封面图片" : "重新选择封面", systemImage: "photo")
+                        .frame(minHeight: 44)
                 }
             }
         }
@@ -323,18 +456,24 @@ struct CreatorStudioView: View {
     private func textSection(_ project: EditProject) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("文字").font(.system(size: 17, weight: .bold))
+                Text("文字").font(.headline.weight(.bold))
                 Spacer()
                 Menu("添加模板") {
                     Button("简洁标题") { addText(style: .clean, position: .bottom) }
                     Button("比分强调") { addText(style: .scoreboard, position: .top) }
                     Button("极简注释") { addText(style: .minimal, position: .center) }
                 }
+                .frame(minHeight: 44)
             }
             ForEach(project.textLayers) { layer in
                 HStack {
                     TextField("文字内容", text: textBinding(layer.id))
-                    Button(role: .destructive) { removeText(layer.id) } label: { Image(systemName: "xmark") }
+                    Button(role: .destructive) { removeText(layer.id) } label: {
+                        Image(systemName: "xmark")
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
                 }
             }
             if project.textLayers.isEmpty {
@@ -348,24 +487,98 @@ struct CreatorStudioView: View {
 
     private func matchSection(_ project: EditProject) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Toggle("加入比赛信息", isOn: matchEnabledBinding)
-                .font(.system(size: 17, weight: .bold))
-            if project.scoreOverlay != nil {
-                Text("仅填写你明确希望公开的信息；不会读取私人 Match 字段。")
-                    .font(.caption)
-                    .foregroundStyle(ReferenceDesign.secondary)
-                TextField("场馆（可选）", text: matchVenueBinding)
-                    .textFieldStyle(.roundedBorder)
-                TextField("球员姓名，用逗号分隔（可选）", text: playerNamesBinding)
-                    .textFieldStyle(.roundedBorder)
-                HStack {
-                    Stepper("我方 \(project.scoreOverlay?.score?.homeScore ?? 0)", value: homeScoreBinding, in: 0...99)
-                    Stepper("对方 \(project.scoreOverlay?.score?.awayScore ?? 0)", value: awayScoreBinding, in: 0...99)
+            Toggle("加入比赛信息", isOn: animatedMatchEnabledBinding)
+                .font(.headline.weight(.bold))
+                .toggleStyle(.kwilsBouncy)
+                .accessibilityIdentifier("kwils.creator.match.toggle")
+
+            if let overlay = project.scoreOverlay {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("仅填写你明确希望公开的信息；不会读取私人球局字段。")
+                        .font(.caption)
+                        .foregroundStyle(ReferenceDesign.secondary)
+                    TextField("场馆（可选）", text: matchVenueBinding)
+                        .textFieldStyle(.roundedBorder)
+                    TextField("球员姓名，用逗号分隔（可选）", text: playerNamesBinding)
+                        .textFieldStyle(.roundedBorder)
+
+                    HStack(spacing: Space.sm) {
+                        scoreStepperControl(
+                            teamLabel: "我方",
+                            score: overlay.score?.homeScore ?? 0,
+                            binding: homeScoreBinding
+                        )
+                        scoreStepperControl(
+                            teamLabel: "对方",
+                            score: overlay.score?.awayScore ?? 0,
+                            binding: awayScoreBinding
+                        )
+                    }
                 }
-                .font(.caption)
+                .transition(reduceMotion ? .identity : .opacity.combined(with: .move(edge: .top)))
             }
         }
+        .animation(
+            KwilsMotion.resolve(KwilsMotion.springLayout, reduceMotion: reduceMotion),
+            value: project.scoreOverlay != nil
+        )
         .creatorPanel()
+    }
+
+    private func scoreStepperControl(
+        teamLabel: String,
+        score: Int,
+        binding: Binding<Int>
+    ) -> some View {
+        HStack(spacing: 6) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(teamLabel)
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle(Brand.textSecondary)
+                KwilsRollingNumberText(value: score)
+                    .font(.title3.weight(.black))
+                    .fontDesign(.rounded)
+                    .foregroundStyle(Brand.textPrimary)
+            }
+            Spacer(minLength: 4)
+            Button {
+                guard score > 0 else { return }
+                KwilsMotionHaptics.selection()
+                binding.wrappedValue = max(0, score - 1)
+            } label: {
+                Image(systemName: "minus.circle.fill")
+                    .font(.title3)
+                    .foregroundStyle(score > 0 ? Brand.textSecondary : Brand.textTertiary)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(KwilsPressButtonStyle())
+            .disabled(score <= 0)
+            .accessibilityLabel("\(teamLabel)减一分，当前 \(score) 分")
+
+            Button {
+                guard score < 99 else { return }
+                KwilsMotionHaptics.selection()
+                binding.wrappedValue = min(99, score + 1)
+            } label: {
+                Image(systemName: "plus.circle.fill")
+                    .font(.title3)
+                    .foregroundStyle(score < 99 ? Brand.sport : Brand.textTertiary)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(KwilsPressButtonStyle())
+            .disabled(score >= 99)
+            .accessibilityLabel("\(teamLabel)加一分，当前 \(score) 分")
+        }
+        .padding(.horizontal, Space.sm)
+        .padding(.vertical, 6)
+        .frame(maxWidth: .infinity)
+        .background(Brand.surfaceAlt, in: RoundedRectangle(cornerRadius: Radius.sm, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: Radius.sm, style: .continuous)
+                .stroke(Brand.hairline, lineWidth: 1)
+        }
     }
 
     private func renderSection(_ project: EditProject, sourceAsset: RecordingAsset) -> some View {
@@ -411,10 +624,12 @@ struct CreatorStudioView: View {
 
     private var aspectBinding: Binding<AspectRatio> {
         Binding(get: { project?.aspectRatio ?? .landscape16x9 }, set: { value in
-            project?.aspectRatio = value
-            project?.timeline.aspectRatio = value
-            project?.timeline.exportPreset = value == .portrait9x16 ? .social9x16 : .hd720p30
-            if value == .landscape16x9 { project?.manualFramingX = nil }
+            KwilsMotion.perform(KwilsMotion.springLayout, reduceMotion: reduceMotion) {
+                project?.aspectRatio = value
+                project?.timeline.aspectRatio = value
+                project?.timeline.exportPreset = value == .portrait9x16 ? .social9x16 : .hd720p30
+                if value == .landscape16x9 { project?.manualFramingX = nil }
+            }
         })
     }
 
@@ -423,11 +638,26 @@ struct CreatorStudioView: View {
     }
 
     private var coverSourceBinding: Binding<EditProjectCoverSource> {
-        Binding(get: { project?.cover.source ?? .recommendedFrame }, set: { project?.cover.source = $0 })
+        Binding(get: { project?.cover.source ?? .recommendedFrame }, set: { value in
+            KwilsMotion.perform(KwilsMotion.springLayout, reduceMotion: reduceMotion) {
+                project?.cover.source = value
+            }
+        })
     }
 
     private var coverTimeBinding: Binding<Double> {
         Binding(get: { project?.cover.frameTime ?? 0 }, set: { project?.cover.frameTime = $0 })
+    }
+
+    private var animatedMatchEnabledBinding: Binding<Bool> {
+        Binding(
+            get: { matchEnabledBinding.wrappedValue },
+            set: { enabled in
+                KwilsMotion.perform(KwilsMotion.springLayout, reduceMotion: reduceMotion) {
+                    matchEnabledBinding.wrappedValue = enabled
+                }
+            }
+        )
     }
 
     private var matchEnabledBinding: Binding<Bool> {
@@ -484,14 +714,20 @@ struct CreatorStudioView: View {
     }
 
     private func moveClip(_ id: UUID, delta: Int) {
+        guard let current = project,
+              let track = current.timeline.tracks.first(where: { $0.kind == .video }) else { return }
+        let reordered = KwilsReorderEngine.moveByOffset(in: track.clips, id: id, delta: delta)
+        guard reordered.map(\.id) != track.clips.map(\.id) else { return }
+        KwilsMotionHaptics.selection()
+        KwilsMotion.perform(KwilsMotion.springDrag, reduceMotion: reduceMotion) {
+            applyClipOrder(reordered.map(\.id))
+        }
+    }
+
+    private func applyClipOrder(_ orderedIDs: [UUID]) {
         guard var current = project,
               let track = current.timeline.tracks.first(where: { $0.kind == .video }) else { return }
-        var ids = track.clips.map(\.id)
-        guard let index = ids.firstIndex(of: id) else { return }
-        let destination = min(max(0, index + delta), ids.count - 1)
-        guard destination != index else { return }
-        ids.swapAt(index, destination)
-        current.timeline = DefaultEditorService().reorder(current.timeline, trackID: track.id, clipIDs: ids)
+        current.timeline = DefaultEditorService().reorder(current.timeline, trackID: track.id, clipIDs: orderedIDs)
         project = current
     }
 
@@ -649,7 +885,7 @@ private extension View {
     func creatorPanel() -> some View {
         padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(.white, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .background(Brand.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
             .overlay { RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(ReferenceDesign.line) }
     }
 }

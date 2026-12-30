@@ -6,6 +6,7 @@ struct ReferenceHomeView: View {
     @Environment(AppStore.self) private var store
     @Environment(MediaStore.self) private var media
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     let openRecord: (CaptureContext) -> Void
     let openArena: () -> Void
@@ -33,7 +34,6 @@ struct ReferenceHomeView: View {
     var body: some View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 16) {
-                header
                 hero
                 cacheStatus
                 processingSummarySection
@@ -44,8 +44,21 @@ struct ReferenceHomeView: View {
                 deviceSummarySection
             }
             .padding(.horizontal, 16)
-            .padding(.top, 10)
+            .padding(.top, 8)
             .padding(.bottom, 28)
+            .animation(
+                KwilsMotion.resolve(KwilsMotion.springLayout, reduceMotion: reduceMotion),
+                value: snapshot.primaryAction.kind
+            )
+        }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            header
+                .padding(.horizontal, 12)
+                .padding(.vertical, 4)
+                .kwilsLiquidGlass(cornerRadius: Radius.lg, style: .navigationBar)
+                .padding(.horizontal, 12)
+                .padding(.top, 4)
+                .padding(.bottom, 6)
         }
         .background(Brand.background)
         .navigationBarHidden(true)
@@ -124,7 +137,7 @@ struct ReferenceHomeView: View {
                         standardHeroActions
                     }
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(KwilsPressButtonStyle(pressedScale: 0.985))
                 .accessibilityIdentifier("kwils.home.capture")
                 .accessibilityHint(snapshot.primaryAction.detail)
             }
@@ -222,7 +235,7 @@ struct ReferenceHomeView: View {
             .frame(minHeight: 48)
             .background(ReferenceDesign.lime, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(KwilsPressButtonStyle())
         .accessibilityIdentifier("kwils.home.review-latest")
         .accessibilityHint(snapshot.primaryAction.detail)
     }
@@ -238,13 +251,9 @@ struct ReferenceHomeView: View {
             .foregroundStyle(ReferenceDesign.onMedia)
             .padding(.horizontal, 16)
             .frame(minHeight: 48)
-            .background(ReferenceDesign.onMedia.opacity(0.18), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .stroke(ReferenceDesign.onMedia.opacity(0.32), lineWidth: 1)
-            }
+            .kwilsLiquidGlass(cornerRadius: 14, style: .darkMediaOverlay, interactive: true)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(KwilsPressButtonStyle())
         .accessibilityIdentifier("kwils.home.capture")
         .accessibilityHint(snapshot.primaryMessage)
     }
@@ -261,10 +270,10 @@ struct ReferenceHomeView: View {
                 Spacer()
                 Text(snapshot.primaryAction.heroState.supportingBadge)
                     .font(.caption2.weight(.bold))
-                    .foregroundStyle(ReferenceDesign.onMedia.opacity(0.72))
+                    .foregroundStyle(ReferenceDesign.onMedia.opacity(0.84))
                     .padding(.horizontal, 10)
                     .frame(minHeight: 28)
-                    .background(ReferenceDesign.onMedia.opacity(0.1), in: Capsule())
+                    .kwilsLiquidGlassCapsule(style: .darkMediaOverlay)
             }
 
             Spacer(minLength: 0)
@@ -630,33 +639,40 @@ struct ReferenceHomeView: View {
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .stroke(ReferenceDesign.line, lineWidth: 1)
             }
-            .shadow(color: .black.opacity(0.035), radius: 10, y: 4)
+            .shadow(color: Brand.graphite.opacity(0.035), radius: 10, y: 4)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(KwilsPressButtonStyle())
     }
 
     private var todayStatsSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             RowHeader(title: "今日状态")
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
-                statTile("录像", "\(snapshot.todayStats.recordingCount)", "场")
-                statTile("时长", snapshot.todayStats.durationText, nil)
-                statTile("AI 精彩", "\(snapshot.todayStats.highlightCount)", "个")
-                statTile("活跃", "\(snapshot.todayStats.activeMinutes)", "分钟")
+                statTile("录像", value: "\(snapshot.todayStats.recordingCount)", numericValue: snapshot.todayStats.recordingCount, suffix: "场")
+                statTile("时长", value: snapshot.todayStats.durationText, numericValue: nil, suffix: nil)
+                statTile("AI 精彩", value: "\(snapshot.todayStats.highlightCount)", numericValue: snapshot.todayStats.highlightCount, suffix: "个")
+                statTile("活跃", value: "\(snapshot.todayStats.activeMinutes)", numericValue: snapshot.todayStats.activeMinutes, suffix: "分钟")
             }
         }
     }
 
-    private func statTile(_ title: String, _ value: String, _ suffix: String?) -> some View {
+    private func statTile(_ title: String, value: String, numericValue: Int?, suffix: String?) -> some View {
         VStack(alignment: .leading, spacing: 5) {
             Text(title)
                 .font(.caption2.weight(.bold))
                 .foregroundStyle(ReferenceDesign.secondary)
             HStack(alignment: .firstTextBaseline, spacing: 4) {
-                Text(value)
-                    .font(.title2.weight(.black))
-                    .foregroundStyle(ReferenceDesign.ink)
-                    .monospacedDigit()
+                if let numericValue {
+                    KwilsRollingNumberText(value: numericValue)
+                        .font(.title2.weight(.black))
+                        .fontDesign(.rounded)
+                        .foregroundStyle(ReferenceDesign.ink)
+                } else {
+                    Text(value)
+                        .font(.title2.weight(.black))
+                        .foregroundStyle(ReferenceDesign.ink)
+                        .monospacedDigit()
+                }
                 if let suffix {
                     Text(suffix)
                         .font(.caption2.weight(.bold))
@@ -746,13 +762,14 @@ struct ReferenceHomeView: View {
         .foregroundStyle(ReferenceDesign.secondary)
     }
 
+    @ViewBuilder
     private func statusCapsule(
         text: String,
         tone: Color,
         icon: String,
         dark: Bool = false
     ) -> some View {
-        HStack(spacing: 6) {
+        let label = HStack(spacing: 6) {
             Image(systemName: icon)
                 .font(.caption2.weight(.bold))
             Text(text)
@@ -761,13 +778,16 @@ struct ReferenceHomeView: View {
         .foregroundStyle(dark ? ReferenceDesign.onMedia : tone)
         .padding(.horizontal, 10)
         .frame(height: 30)
-        .background(
-            dark ? ReferenceDesign.onMedia.opacity(0.12) : tone.opacity(0.12),
-            in: Capsule()
-        )
-        .overlay {
-            Capsule()
-                .stroke(dark ? ReferenceDesign.onMedia.opacity(0.14) : tone.opacity(0.18), lineWidth: 1)
+
+        if dark {
+            label.kwilsLiquidGlassCapsule(style: .darkMediaOverlay)
+        } else {
+            label
+                .background(tone.opacity(0.12), in: Capsule())
+                .overlay {
+                    Capsule()
+                        .stroke(tone.opacity(0.18), lineWidth: 1)
+                }
         }
     }
 
