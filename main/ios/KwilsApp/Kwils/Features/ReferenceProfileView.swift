@@ -420,6 +420,8 @@ struct ReferenceProfileView: View {
     @State private var phase3 = ProfilePhase3ViewModel()
     @State private var careerSnapshot: ProfileCareerSnapshot = .empty
     @State private var isCareerLoading = false
+    @State private var cacheSummary: ProfileLocalCacheSummary?
+    @State private var recordingPrefsSummary: ProfileRecordingPreferencesSummary = .current()
     private let careerLoader = ProfileCareerLocalLoader()
 
     let openRecord: () -> Void
@@ -473,30 +475,51 @@ struct ReferenceProfileView: View {
             case .cloud:
                 ProfileCloudManagementView()
             case .sports:
-                ProfileSportsCenterView(
-                    model: phase3,
-                    careerSnapshot: careerSnapshot,
-                    isCareerLoading: isCareerLoading || phase3.isLoading,
-                    isAuthenticated: store.isAuthenticated,
-                    onReloadCareer: {
-                        Task {
-                            await reloadLocalCareerSnapshot()
-                            if store.isAuthenticated {
-                                await phase3.refreshSports(range: phase3.selectedRange)
-                            }
-                        }
-                    }
-                )
+                sportsDestinationView
             case .devices:
                 ProfileDevicesView(model: phase3)
             case .privacyData:
                 ProfilePrivacyDataView(model: phase3)
             case .settings:
-                ProfileSettingsHubView(openNotifications: openNotifications, model: phase3)
+                ProfileSettingsHubView(
+                    openNotifications: openNotifications,
+                    openRecord: openRecord,
+                    model: phase3
+                )
             }
         }
         .task { await bootstrapProfile() }
         .task(id: careerRefreshToken) { await reloadLocalCareerSnapshot() }
+        .onAppear {
+            recordingPrefsSummary = .current()
+            Task { await refreshCacheSummary() }
+        }
+    }
+
+    private var sportsDestinationView: some View {
+        ProfileSportsCenterView(
+            model: phase3,
+            careerSnapshot: careerSnapshot,
+            isCareerLoading: isCareerLoading || phase3.isLoading,
+            isAuthenticated: store.isAuthenticated,
+            onReloadCareer: {
+                Task {
+                    await reloadLocalCareerSnapshot()
+                    if store.isAuthenticated {
+                        await phase3.refreshSports(range: phase3.selectedRange)
+                    }
+                }
+            }
+        )
+    }
+
+    @MainActor
+    private func refreshCacheSummary() async {
+        let scanned = await Task.detached(priority: .utility) {
+            ProfileLocalCacheService().scan()
+        }.value
+        guard !Task.isCancelled else { return }
+        cacheSummary = scanned
     }
 
     @MainActor
@@ -857,23 +880,40 @@ struct ReferenceProfileView: View {
 
                 worksRow
                 NavigationLink {
-                    ProfileAssetDetailView(kind: .favorites, openRecord: openRecord, openLibrary: openLibrary)
+                    ProfileAssetDetailView(
+                        kind: .favorites,
+                        openRecord: openRecord,
+                        openLibrary: openLibrary,
+                        sportsDestination: { sportsDestinationView }
+                    )
                 } label: {
                     profileMenuRow("star", ProfileAssetKind.favorites.rawValue, assets.favorites == 0 ? "空" : "\(assets.favorites)")
                 }
                 .buttonStyle(.plain)
                 NavigationLink {
-                    ProfileAssetDetailView(kind: .games, openRecord: openRecord, openLibrary: openLibrary)
+                    ProfileAssetDetailView(
+                        kind: .games,
+                        openRecord: openRecord,
+                        openLibrary: openLibrary,
+                        sportsDestination: { sportsDestinationView }
+                    )
                 } label: {
-                    profileMenuRow("figure.badminton", ProfileAssetKind.games.rawValue, "待接入")
+                    profileMenuRow("figure.badminton", ProfileAssetKind.games.rawValue, ProfileBlockedEntryKind.games.menuValue)
                 }
                 .buttonStyle(.plain)
+                .accessibilityIdentifier("kwils.profile.games")
                 NavigationLink {
-                    ProfileAssetDetailView(kind: .orders, openRecord: openRecord, openLibrary: openLibrary)
+                    ProfileAssetDetailView(
+                        kind: .orders,
+                        openRecord: openRecord,
+                        openLibrary: openLibrary,
+                        sportsDestination: { sportsDestinationView }
+                    )
                 } label: {
-                    profileMenuRow("bag", ProfileAssetKind.orders.rawValue, "待接入")
+                    profileMenuRow("bag", ProfileAssetKind.orders.rawValue, ProfileBlockedEntryKind.orders.menuValue)
                 }
                 .buttonStyle(.plain)
+                .accessibilityIdentifier("kwils.profile.orders")
                 Button {
                     route = .devices
                 } label: {
@@ -883,11 +923,17 @@ struct ReferenceProfileView: View {
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("kwils.profile.devices")
                 NavigationLink {
-                    ProfileAssetDetailView(kind: .activities, openRecord: openRecord, openLibrary: openLibrary)
+                    ProfileAssetDetailView(
+                        kind: .activities,
+                        openRecord: openRecord,
+                        openLibrary: openLibrary,
+                        sportsDestination: { sportsDestinationView }
+                    )
                 } label: {
-                    profileMenuRow("clock.arrow.circlepath", ProfileAssetKind.activities.rawValue, "待接入")
+                    profileMenuRow("clock.arrow.circlepath", ProfileAssetKind.activities.rawValue, ProfileBlockedEntryKind.activities.menuValue)
                 }
                 .buttonStyle(.plain)
+                .accessibilityIdentifier("kwils.profile.activities")
             }
         }
     }
@@ -901,7 +947,12 @@ struct ReferenceProfileView: View {
                 .buttonStyle(.plain)
             } else {
                 NavigationLink {
-                    ProfileAssetDetailView(kind: .works, openRecord: openRecord, openLibrary: openLibrary)
+                    ProfileAssetDetailView(
+                        kind: .works,
+                        openRecord: openRecord,
+                        openLibrary: openLibrary,
+                        sportsDestination: { sportsDestinationView }
+                    )
                 } label: {
                     profileMenuRow("play.rectangle", ProfileAssetKind.works.rawValue, "空")
                 }
@@ -921,6 +972,9 @@ struct ReferenceProfileView: View {
                 ProfileSettingsList(
                     openNotifications: openNotifications,
                     openPrivacy: { route = .privacyData },
+                    openRecord: openRecord,
+                    recordingSummaryText: recordingPrefsSummary.rowSummaryText,
+                    cacheSummaryText: cacheSummary.map { ProfileLocalCacheService.formatBytes($0.totalPurgeableBytes) },
                     model: phase3
                 )
             }
@@ -1003,15 +1057,24 @@ struct ReferenceProfileView: View {
 private struct ProfileSettingsList: View {
     let openNotifications: () -> Void
     let openPrivacy: (() -> Void)?
+    let openRecord: (() -> Void)?
+    let recordingSummaryText: String?
+    let cacheSummaryText: String?
     let model: ProfilePhase3ViewModel
 
     init(
         openNotifications: @escaping () -> Void,
         openPrivacy: (() -> Void)? = nil,
+        openRecord: (() -> Void)? = nil,
+        recordingSummaryText: String? = nil,
+        cacheSummaryText: String? = nil,
         model: ProfilePhase3ViewModel
     ) {
         self.openNotifications = openNotifications
         self.openPrivacy = openPrivacy
+        self.openRecord = openRecord
+        self.recordingSummaryText = recordingSummaryText
+        self.cacheSummaryText = cacheSummaryText
         self.model = model
     }
 
@@ -1022,7 +1085,7 @@ private struct ProfileSettingsList: View {
         .buttonStyle(.plain)
 
         NavigationLink {
-            ProfileSettingsDetailView(kind: .accountSecurity)
+            ProfileSettingsDetailView(kind: .accountSecurity, openRecord: openRecord)
         } label: {
             row(icon: "lock.shield", title: "账号与安全", value: nil)
         }
@@ -1045,11 +1108,12 @@ private struct ProfileSettingsList: View {
         }
 
         NavigationLink {
-            ProfileSettingsDetailView(kind: .recordingPreferences)
+            ProfileSettingsDetailView(kind: .recordingPreferences, openRecord: openRecord)
         } label: {
-            row(icon: "dial.medium", title: "录制偏好", value: nil)
+            row(icon: "dial.medium", title: "录制偏好", value: recordingSummaryText)
         }
         .buttonStyle(.plain)
+        .accessibilityIdentifier("kwils.profile.settings.recording")
 
         NavigationLink {
             ProfileCloudManagementView()
@@ -1059,21 +1123,23 @@ private struct ProfileSettingsList: View {
         .buttonStyle(.plain)
 
         NavigationLink {
-            ProfileSettingsDetailView(kind: .cache)
+            ProfileSettingsDetailView(kind: .cache, openRecord: openRecord)
         } label: {
-            row(icon: "trash", title: "缓存", value: nil)
+            row(icon: "trash", title: "缓存", value: cacheSummaryText)
         }
         .buttonStyle(.plain)
+        .accessibilityIdentifier("kwils.profile.settings.cache")
 
         NavigationLink {
-            ProfileSettingsDetailView(kind: .helpFeedback)
+            ProfileSettingsDetailView(kind: .helpFeedback, openRecord: openRecord)
         } label: {
-            row(icon: "questionmark.circle", title: "帮助反馈", value: nil)
+            row(icon: "questionmark.circle", title: "帮助反馈", value: ProfileBlockedEntryKind.helpFeedback.menuValue)
         }
         .buttonStyle(.plain)
+        .accessibilityIdentifier("kwils.profile.settings.feedback")
 
         NavigationLink {
-            ProfileSettingsDetailView(kind: .about)
+            ProfileSettingsDetailView(kind: .about, openRecord: openRecord)
         } label: {
             row(icon: "info.circle", title: "关于 Kwils", value: nil)
         }
@@ -1532,12 +1598,14 @@ private struct ProfileCloudFileRow: View {
     }
 }
 
-private struct ProfileAssetDetailView: View {
+private struct ProfileAssetDetailView<SportsDestination: View>: View {
     @Environment(AppStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
 
     let kind: ProfileAssetKind
     let openRecord: () -> Void
     let openLibrary: () -> Void
+    @ViewBuilder let sportsDestination: () -> SportsDestination
 
     private var assets: ProfileAssetSnapshot { .resolve(store: store) }
 
@@ -1550,25 +1618,74 @@ private struct ProfileAssetDetailView: View {
                 case .favorites:
                     favoritesBody
                 case .games:
-                    placeholderBody(
-                        icon: "figure.badminton",
-                        title: "我的球局尚未接入",
-                        message: "等账号球局服务接入后，这里才会显示真实报名、参赛和约球记录。"
-                    )
+                    ProfileHonestEmptyCard(kind: .games) {
+                        NavigationLink {
+                            sportsDestination()
+                        } label: {
+                            primaryActionLabel("查看羽毛球生涯")
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("kwils.profile.games.openSports")
+
+                        Button { openRecord() } label: {
+                            secondaryActionLabel("去录制记录一场")
+                        }
+                        .buttonStyle(.plain)
+
+                        Button { dismiss() } label: {
+                            returnActionLabel("返回我的")
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("kwils.profile.games.back")
+                    }
+                    .accessibilityIdentifier("kwils.profile.games.page")
                 case .orders:
-                    placeholderBody(
-                        icon: "bag",
-                        title: "我的订单暂不可用",
-                        message: "真实支付不在当前默认范围内，所以这里不展示伪造订单。"
-                    )
+                    ProfileHonestEmptyCard(kind: .orders) {
+                        NavigationLink {
+                            ProfileMembershipDetailView()
+                        } label: {
+                            primaryActionLabel("查看会员状态")
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("kwils.profile.orders.openMembership")
+
+                        Button { dismiss() } label: {
+                            returnActionLabel("返回我的")
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("kwils.profile.orders.back")
+                    }
+                    .accessibilityIdentifier("kwils.profile.orders.page")
                 case .devices:
                     devicesBody
                 case .activities:
-                    placeholderBody(
-                        icon: "clock.arrow.circlepath",
-                        title: "活动记录待接入",
-                        message: "后续接入赛事报名、签到和回放事件后，这里会显示真实活动记录。"
-                    )
+                    ProfileHonestEmptyCard(kind: .activities) {
+                        Button {
+                            if assets.hasWorks {
+                                openLibrary()
+                            } else {
+                                openRecord()
+                            }
+                        } label: {
+                            primaryActionLabel(assets.hasWorks ? "打开我的作品" : "去录制第一条作品")
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("kwils.profile.activities.primary")
+
+                        NavigationLink {
+                            sportsDestination()
+                        } label: {
+                            secondaryActionLabel("查看羽毛球生涯")
+                        }
+                        .buttonStyle(.plain)
+
+                        Button { dismiss() } label: {
+                            returnActionLabel("返回我的")
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("kwils.profile.activities.back")
+                    }
+                    .accessibilityIdentifier("kwils.profile.activities.page")
                 }
             }
             .padding(.horizontal, 16)
@@ -1578,6 +1695,32 @@ private struct ProfileAssetDetailView: View {
         .background(Color.white)
         .navigationTitle(kind.rawValue)
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func primaryActionLabel(_ title: String) -> some View {
+        Text(title)
+            .font(.subheadline.weight(.bold))
+            .foregroundStyle(ReferenceDesign.ink)
+            .frame(maxWidth: .infinity)
+            .frame(height: 44)
+            .background(ReferenceDesign.lime, in: RoundedRectangle(cornerRadius: 13))
+    }
+
+    private func secondaryActionLabel(_ title: String) -> some View {
+        Text(title)
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(ReferenceDesign.ink)
+            .frame(maxWidth: .infinity)
+            .frame(height: 44)
+            .background(ReferenceDesign.canvas, in: RoundedRectangle(cornerRadius: 13))
+    }
+
+    private func returnActionLabel(_ title: String) -> some View {
+        Text(title)
+            .font(.footnote.weight(.medium))
+            .foregroundStyle(ReferenceDesign.secondary)
+            .frame(maxWidth: .infinity)
+            .frame(height: 38)
     }
 
     private var worksBody: some View {
@@ -1680,13 +1823,22 @@ private struct ProfileAssetDetailView: View {
 
 private struct ProfileSettingsHubView: View {
     let openNotifications: () -> Void
+    let openRecord: () -> Void
     let model: ProfilePhase3ViewModel
+    @State private var cacheSummary: ProfileLocalCacheSummary?
+    @State private var recordingPrefsSummary: ProfileRecordingPreferencesSummary = .current()
 
     var body: some View {
         ScrollView(showsIndicators: false) {
             ReferenceCard {
                 VStack(alignment: .leading, spacing: 0) {
-                    ProfileSettingsList(openNotifications: openNotifications, model: model)
+                    ProfileSettingsList(
+                        openNotifications: openNotifications,
+                        openRecord: openRecord,
+                        recordingSummaryText: recordingPrefsSummary.rowSummaryText,
+                        cacheSummaryText: cacheSummary.map { ProfileLocalCacheService.formatBytes($0.totalPurgeableBytes) },
+                        model: model
+                    )
                 }
             }
             .padding(.horizontal, 16)
@@ -1696,16 +1848,45 @@ private struct ProfileSettingsHubView: View {
         .background(Color.white)
         .navigationTitle("设置")
         .navigationBarTitleDisplayMode(.inline)
+        .onAppear {
+            recordingPrefsSummary = .current()
+            Task {
+                let scanned = await Task.detached(priority: .utility) {
+                    ProfileLocalCacheService().scan()
+                }.value
+                guard !Task.isCancelled else { return }
+                cacheSummary = scanned
+            }
+        }
     }
 }
 
 private struct ProfileSettingsDetailView: View {
     @Environment(AppStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
 
     let kind: ProfileSettingKind
+    var openRecord: (() -> Void)? = nil
+
+    @State private var framingPreferences: CaptureFramingGuidePreferences = CaptureFramingGuidePreferencesStore().load()
+    @State private var cacheSummary: ProfileLocalCacheSummary?
+    @State private var isCacheLoading = false
+    @State private var isClearingCache = false
+    @State private var showClearCacheConfirm = false
+    @State private var cacheStatusMessage: String?
+    @State private var diagnosticCopyMessage: String?
+
+    private let framingStore = CaptureFramingGuidePreferencesStore()
+    private let cacheService = ProfileLocalCacheService()
 
     private var identity: ProfileIdentitySnapshot { .resolve(store: store) }
     private var cloud: ProfileCloudSnapshot { .resolve(store: store) }
+    private var recordingSummary: ProfileRecordingPreferencesSummary {
+        ProfileRecordingPreferencesSummary(
+            preferences: framingPreferences,
+            targetProfile: .badmintonDefault1080p60
+        )
+    }
 
     var body: some View {
         ScrollView(showsIndicators: false) {
@@ -1723,30 +1904,11 @@ private struct ProfileSettingsDetailView: View {
                         ]
                     )
                 case .recordingPreferences:
-                    copyBody(
-                        title: "录制偏好",
-                        lines: [
-                            "AI 失败不能导致录像失败。",
-                            "网络断开不能导致本地录像失败。",
-                            "云服务失败不能阻止用户完成本地录像。"
-                        ]
-                    )
+                    recordingPreferencesBody
                 case .cache:
-                    copyBody(
-                        title: "缓存",
-                        lines: [
-                            "缓存清理入口将在本地媒体索引稳定后接入。",
-                            "当前不会伪造“已清理 xx MB”之类的占位结果。"
-                        ]
-                    )
+                    cacheBody
                 case .helpFeedback:
-                    copyBody(
-                        title: "帮助反馈",
-                        lines: [
-                            "问题反馈将优先聚焦录像、云空间、登录与账户安全。",
-                            "提交前请尽量附上重现步骤、时间和页面位置。"
-                        ]
-                    )
+                    helpFeedbackBody
                 case .about:
                     aboutBody
                 }
@@ -1758,6 +1920,357 @@ private struct ProfileSettingsDetailView: View {
         .background(Color.white)
         .navigationTitle(kind.rawValue)
         .navigationBarTitleDisplayMode(.inline)
+        .task {
+            if kind == .cache {
+                await refreshCache()
+            } else if kind == .recordingPreferences {
+                framingPreferences = framingStore.load()
+            }
+        }
+        .refreshable {
+            if kind == .cache {
+                await refreshCache()
+            }
+        }
+        .confirmationDialog(
+            "确认清理本机磁盘缓存？",
+            isPresented: $showClearCacheConfirm,
+            titleVisibility: .visible
+        ) {
+            Button("清理 \(ProfileLocalCacheService.formatBytes(cacheSummary?.totalPurgeableBytes ?? 0))", role: .destructive) {
+                Task { await clearCache() }
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("仅清理社区图片、网络请求缓存和临时文件。本地录像原片、记分分析与导出文件不会被删除。")
+        }
+    }
+
+    private var recordingPreferencesBody: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            ProfileHonestEmptyCard(kind: .recordingPreferences) {
+                if let openRecord {
+                    Button { openRecord() } label: {
+                        settingsPrimaryButtonLabel("去录制预览效果")
+                    }
+                    .buttonStyle(.plain)
+                }
+                Button { dismiss() } label: {
+                    settingsReturnButtonLabel("返回设置")
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("kwils.profile.settings.recording.back")
+            }
+
+            ReferenceCard {
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack {
+                        Text("架机位引导（本地生效）")
+                            .font(.callout.weight(.bold))
+                            .foregroundStyle(ReferenceDesign.ink)
+                        Spacer()
+                        Text(recordingSummary.detailSummaryText)
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(ReferenceDesign.secondary)
+                            .multilineTextAlignment(.trailing)
+                    }
+
+                    Toggle("显示架机位参考线", isOn: framingBinding(\.isGuideVisible))
+                        .font(.subheadline.weight(.medium))
+
+                    if framingPreferences.isGuideVisible {
+                        HStack {
+                            Text("边线模式")
+                                .font(.subheadline.weight(.medium))
+                            Spacer()
+                            Picker("边线模式", selection: framingBinding(\.courtLineMode)) {
+                                ForEach(CaptureCourtLineMode.allCases, id: \.self) { mode in
+                                    Text(mode.shortLabel).tag(mode)
+                                }
+                            }
+                            .pickerStyle(.segmented)
+                            .frame(maxWidth: 160)
+                        }
+
+                        HStack {
+                            Text("机位视角")
+                                .font(.subheadline.weight(.medium))
+                            Spacer()
+                            Picker("机位视角", selection: framingBinding(\.mountPerspective)) {
+                                ForEach(CaptureCameraMountPerspective.allCases, id: \.self) { perspective in
+                                    Text(perspective.shortLabel).tag(perspective)
+                                }
+                            }
+                            .pickerStyle(.segmented)
+                            .frame(maxWidth: 180)
+                        }
+
+                        Toggle("显示取景安全区", isOn: framingBinding(\.showsSafeZone))
+                            .font(.subheadline.weight(.medium))
+
+                        Text(framingPreferences.mountPerspective.heightRecommendation)
+                            .font(.caption2)
+                            .foregroundStyle(ReferenceDesign.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+
+                    Divider()
+
+                    Button("恢复参考线默认") {
+                        framingStore.reset()
+                        framingPreferences = .default
+                    }
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(ReferenceDesign.secondary)
+                    .disabled(framingPreferences == .default)
+                }
+                .padding(16)
+            }
+
+            ReferenceCard {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("只读默认规格与保障")
+                        .font(.callout.weight(.bold))
+                        .foregroundStyle(ReferenceDesign.ink)
+                    detailRow("目标规格", recordingSummary.videoProfileTitle)
+                    detailRow("切换状态", "固定默认（暂不支持手动修改）")
+                    detailRow("音频保护", "麦克风不可用时自动保持无声录像")
+                    Divider()
+                    Text("AI 失败、网络断开或云服务异常都不会阻止本地录像完成。")
+                        .font(.caption)
+                        .foregroundStyle(ReferenceDesign.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(16)
+            }
+        }
+        .accessibilityIdentifier("kwils.profile.settings.recording.page")
+    }
+
+    private func framingBinding<Value>(_ keyPath: WritableKeyPath<CaptureFramingGuidePreferences, Value>) -> Binding<Value> {
+        Binding(
+            get: { framingPreferences[keyPath: keyPath] },
+            set: { newValue in
+                framingPreferences[keyPath: keyPath] = newValue
+                framingStore.save(framingPreferences)
+            }
+        )
+    }
+
+    private var cacheBody: some View {
+        let summary = cacheSummary ?? .empty
+        let isBusy = isCacheLoading || isClearingCache
+
+        return VStack(alignment: .leading, spacing: 14) {
+            ProfileHonestEmptyCard(kind: .cache) {
+                Button {
+                    showClearCacheConfirm = true
+                } label: {
+                    Text(isClearingCache ? "正在清理…" : "清理可释放缓存")
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(summary.canClear && !isBusy ? ReferenceDesign.ink : ReferenceDesign.secondary)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 44)
+                        .background(
+                            summary.canClear && !isBusy ? ReferenceDesign.lime : ReferenceDesign.canvas,
+                            in: RoundedRectangle(cornerRadius: 13)
+                        )
+                }
+                .buttonStyle(.plain)
+                .disabled(!summary.canClear || isBusy)
+                .accessibilityIdentifier("kwils.profile.settings.cache.clear")
+
+                Button {
+                    Task { await refreshCache() }
+                } label: {
+                    settingsSecondaryButtonLabel(isCacheLoading ? "正在统计…" : "重新计算")
+                }
+                .buttonStyle(.plain)
+                .disabled(isBusy)
+
+                Button { dismiss() } label: {
+                    settingsReturnButtonLabel("返回设置")
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("kwils.profile.settings.cache.back")
+            }
+
+            ReferenceCard {
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text("可清理磁盘缓存")
+                            .font(.subheadline.weight(.bold))
+                            .foregroundStyle(ReferenceDesign.ink)
+                        Spacer()
+                        if isCacheLoading && cacheSummary == nil {
+                            ProgressView()
+                        } else {
+                            Text(ProfileLocalCacheService.formatBytes(summary.totalPurgeableBytes))
+                                .font(.title2.weight(.bold))
+                                .foregroundStyle(ReferenceDesign.ink)
+                        }
+                    }
+
+                    if let cacheStatusMessage {
+                        Text(cacheStatusMessage)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(ReferenceDesign.limeDark)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+
+                    Divider()
+
+                    ForEach(summary.items) { item in
+                        VStack(alignment: .leading, spacing: 3) {
+                            HStack {
+                                Text(item.category.title)
+                                    .font(.footnote.weight(.semibold))
+                                    .foregroundStyle(ReferenceDesign.ink)
+                                Spacer()
+                                Text(ProfileLocalCacheService.formatBytes(item.bytes))
+                                    .font(.footnote.monospacedDigit().weight(.bold))
+                                    .foregroundStyle(ReferenceDesign.ink)
+                            }
+                            Text("\(item.category.subtitle) · \(item.fileCount) 项")
+                                .font(.caption2)
+                                .foregroundStyle(ReferenceDesign.secondary)
+                        }
+                    }
+                }
+                .padding(16)
+            }
+
+            ReferenceCard {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Label("受保护的本地录像与分析", systemImage: "lock.shield")
+                            .font(.subheadline.weight(.bold))
+                            .foregroundStyle(ReferenceDesign.ink)
+                        Spacer()
+                        Text(ProfileLocalCacheService.formatBytes(summary.protectedMediaBytes))
+                            .font(.footnote.monospacedDigit().weight(.bold))
+                            .foregroundStyle(ReferenceDesign.secondary)
+                    }
+                    Text("Application Support 下的 KwilsMedia、Sessions（原片与记分分析）和 KwilsMediaExports 不会计入可清理缓存，也不会被删除。")
+                        .font(.caption2)
+                        .foregroundStyle(ReferenceDesign.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(16)
+            }
+        }
+        .accessibilityIdentifier("kwils.profile.settings.cache.page")
+    }
+
+    private var helpFeedbackBody: some View {
+        let diagnostic = ProfileDiagnosticSnapshot.current(
+            isAuthenticated: store.isAuthenticated,
+            localRecordingsCount: store.recordings.count
+        )
+
+        return VStack(alignment: .leading, spacing: 14) {
+            ProfileHonestEmptyCard(kind: .helpFeedback) {
+                Button {
+                    let copied = ProfilePasteboardHelper.copy(diagnostic.formattedText)
+                    diagnosticCopyMessage = copied
+                        ? "已复制基础诊断信息（不含账号密码或令牌）。"
+                        : "当前平台暂不支持剪贴板复制。"
+                } label: {
+                    settingsPrimaryButtonLabel("复制基础诊断信息")
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("kwils.profile.settings.feedback.copy")
+
+                Button { dismiss() } label: {
+                    settingsReturnButtonLabel("返回设置")
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("kwils.profile.settings.feedback.back")
+            }
+
+            if let diagnosticCopyMessage {
+                Text(diagnosticCopyMessage)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(ReferenceDesign.limeDark)
+                    .padding(.horizontal, 4)
+            }
+
+            ReferenceCard {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("基础诊断信息（无敏感凭据）")
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(ReferenceDesign.ink)
+                    Text(diagnostic.formattedText)
+                        .font(.caption.monospaced())
+                        .foregroundStyle(ReferenceDesign.secondary)
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(16)
+            }
+
+            copyBody(
+                title: "反馈建议附带内容",
+                lines: [
+                    "优先聚焦录像、云空间、登录与账号安全问题。",
+                    "描述重现步骤、发生时间与所在页面位置。",
+                    "请勿在截图中包含密码、验证码或个人隐私信息。"
+                ]
+            )
+        }
+        .accessibilityIdentifier("kwils.profile.settings.feedback.page")
+    }
+
+    @MainActor
+    private func refreshCache() async {
+        isCacheLoading = true
+        let service = cacheService
+        let scanned = await Task.detached(priority: .utility) {
+            service.scan()
+        }.value
+        guard !Task.isCancelled else { return }
+        cacheSummary = scanned
+        isCacheLoading = false
+    }
+
+    @MainActor
+    private func clearCache() async {
+        isClearingCache = true
+        cacheStatusMessage = nil
+        let service = cacheService
+        let result = await Task.detached(priority: .utility) {
+            service.clearPurgeable()
+        }.value
+        guard !Task.isCancelled else { return }
+        cacheSummary = result.updatedSummary
+        cacheStatusMessage = result.statusMessage
+        isClearingCache = false
+    }
+
+    private func settingsPrimaryButtonLabel(_ title: String) -> some View {
+        Text(title)
+            .font(.subheadline.weight(.bold))
+            .foregroundStyle(ReferenceDesign.ink)
+            .frame(maxWidth: .infinity)
+            .frame(height: 44)
+            .background(ReferenceDesign.lime, in: RoundedRectangle(cornerRadius: 13))
+    }
+
+    private func settingsSecondaryButtonLabel(_ title: String) -> some View {
+        Text(title)
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(ReferenceDesign.ink)
+            .frame(maxWidth: .infinity)
+            .frame(height: 44)
+            .background(ReferenceDesign.canvas, in: RoundedRectangle(cornerRadius: 13))
+    }
+
+    private func settingsReturnButtonLabel(_ title: String) -> some View {
+        Text(title)
+            .font(.footnote.weight(.medium))
+            .foregroundStyle(ReferenceDesign.secondary)
+            .frame(maxWidth: .infinity)
+            .frame(height: 38)
     }
 
     private var accountSecurityBody: some View {
