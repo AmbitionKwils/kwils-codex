@@ -475,15 +475,34 @@ struct RecordFramingGuideSettingsSection: View {
     let exposureLocked: Bool
     let whiteBalanceLocked: Bool
     let isCameraControlsEnabled: Bool
+    let savedPileVenueNames: [String]
     let onSetGuideVisible: (Bool) -> Void
     let onSelectCourtMode: (CaptureCourtLineMode) -> Void
     let onSelectPerspective: (CaptureCameraMountPerspective) -> Void
     let onSetShowsSafeZone: (Bool) -> Void
+    let onSetMountMode: (CaptureCameraMountMode) -> Void
+    let onSetPileHeight: (Double) -> Void
+    let onSetPilePitch: (Int) -> Void
+    let onSetPileVenueName: (String) -> Void
+    let onLoadPileVenue: (String) -> Void
+    let onSavePileCalibration: () -> Void
     let onSetExposureLocked: (Bool) -> Void
     let onSetWhiteBalanceLocked: (Bool) -> Void
 
     var body: some View {
         Section {
+            VStack(alignment: .leading, spacing: 8) {
+                Image("FlowCameraPlacement")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(maxWidth: .infinity)
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .accessibilityLabel("手机架设示意：从底线后方居中、抬高机位拍摄整片球场")
+                Text("优先放在底线后方居中并抬高机位，确认整片球场都在画面内。")
+                    .font(.footnote)
+                    .foregroundStyle(Brand.textSecondary)
+            }
+
             Toggle(
                 "显示手动球场引导框",
                 isOn: Binding(
@@ -534,8 +553,66 @@ struct RecordFramingGuideSettingsSection: View {
                     .foregroundStyle(Brand.textSecondary)
                     .multilineTextAlignment(.trailing)
             }
+
+            Picker(
+                "机位模式",
+                selection: Binding(get: { preferences.mountMode }, set: onSetMountMode)
+            ) {
+                ForEach(CaptureCameraMountMode.allCases, id: \.self) { mode in
+                    Text(mode.title).tag(mode)
+                }
+            }
+            .accessibilityIdentifier("kwils.capture.settings.mount-mode")
+
+            if preferences.mountMode == .pile {
+                Picker(
+                    "桩高刻度",
+                    selection: Binding(get: { preferences.pileHeightMeters }, set: onSetPileHeight)
+                ) {
+                    ForEach(CapturePileCameraScale.heightsMeters, id: \.self) { height in
+                        Text(String(format: "%.1f 米", height)).tag(height)
+                    }
+                }
+                .accessibilityIdentifier("kwils.capture.settings.pile-height")
+
+                Stepper(
+                    "俯仰角记录：\(preferences.pilePitchDegrees)°",
+                    value: Binding(get: { preferences.pilePitchDegrees }, set: onSetPilePitch),
+                    in: CapturePileCameraScale.pitchDegrees
+                )
+                .accessibilityIdentifier("kwils.capture.settings.pile-pitch")
+
+                TextField(
+                    "场馆名称",
+                    text: Binding(get: { preferences.selectedPileVenueName }, set: onSetPileVenueName)
+                )
+                .textInputAutocapitalization(.words)
+                .accessibilityIdentifier("kwils.capture.settings.pile-venue-name")
+
+                if !savedPileVenueNames.isEmpty {
+                    Picker("载入已存场馆标定", selection: Binding(
+                        get: { preferences.selectedPileVenueName },
+                        set: onLoadPileVenue
+                    )) {
+                        Text("选择场馆").tag("")
+                        ForEach(savedPileVenueNames, id: \.self) { name in
+                            Text(name).tag(name)
+                        }
+                    }
+                    .accessibilityIdentifier("kwils.capture.settings.pile-load-venue")
+                }
+
+                Button("保存此场馆标定", action: onSavePileCalibration)
+                    .disabled(preferences.selectedPileVenueName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .accessibilityIdentifier("kwils.capture.settings.pile-save-calibration")
+
+                Text("高度刻度 1.8–3.2 米；训练机位约 4.5 米的域差仍待硬件核对。这里记录安装刻度与俯仰角，不代表相机自动测量或已完成标定。")
+                    .font(.footnote)
+                    .foregroundStyle(Brand.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         } header: {
-            Text("架机位引导（手动对齐）")
+            Text("架机位引导")
         } footer: {
             Text(checklist.honestyDisclosure)
         }

@@ -762,6 +762,7 @@ final class RecordViewModel: ObservableObject {
     @Published private(set) var exposureLocked = false
     @Published private(set) var whiteBalanceLocked = false
     @Published private(set) var framingGuidePreferences: CaptureFramingGuidePreferences
+    @Published private(set) var savedPileVenueNames: [String]
     @Published private(set) var preCaptureChecklistState: CapturePreCaptureChecklistState
     @Published private(set) var controlRotationDegrees: Double = 0
     @Published private(set) var previewOverlayOrientation: PerceptionImageOrientation = .up
@@ -847,6 +848,7 @@ final class RecordViewModel: ObservableObject {
     private let thermalPolicy: CaptureThermalProtectionPolicy
     private let checklistEvaluator: CapturePreCaptureChecklistEvaluator
     private let framingGuidePreferencesStore: CaptureFramingGuidePreferencesStore
+    private let pileCameraCalibrationStore: CapturePileCameraCalibrationStore
     private let batterySnapshotProvider: @MainActor () -> (percentage: Int?, isCharging: Bool)
     private let thermalStateProvider: @Sendable () -> CaptureThermalState
     private var recoveryMachine = CaptureInterruptionRecoveryMachine()
@@ -873,6 +875,7 @@ final class RecordViewModel: ObservableObject {
         storagePolicy: CaptureStoragePolicy = .default,
         thermalPolicy: CaptureThermalProtectionPolicy = .default,
         framingGuidePreferencesStore: CaptureFramingGuidePreferencesStore = CaptureFramingGuidePreferencesStore(),
+        pileCameraCalibrationStore: CapturePileCameraCalibrationStore = CapturePileCameraCalibrationStore(),
         availableStorageBytesProvider: @escaping @Sendable () -> Int64 = RecordingEngine.availableFreeSpaceBytes,
         thermalStateProvider: @escaping @Sendable () -> CaptureThermalState = CaptureCoordinator.systemThermalState,
         batterySnapshotProvider: @escaping @MainActor () -> (percentage: Int?, isCharging: Bool) = RecordViewModel.systemBatterySnapshot
@@ -882,6 +885,7 @@ final class RecordViewModel: ObservableObject {
         let resolvedChecklistEvaluator = CapturePreCaptureChecklistEvaluator(storagePolicy: storagePolicy)
         self.checklistEvaluator = resolvedChecklistEvaluator
         self.framingGuidePreferencesStore = framingGuidePreferencesStore
+        self.pileCameraCalibrationStore = pileCameraCalibrationStore
         self.thermalStateProvider = thermalStateProvider
         self.batterySnapshotProvider = batterySnapshotProvider
         let initialPreferences = framingGuidePreferencesStore.load()
@@ -889,6 +893,7 @@ final class RecordViewModel: ObservableObject {
         let initialThermal = thermalStateProvider()
         let initialBattery = batterySnapshotProvider()
         _framingGuidePreferences = Published(initialValue: initialPreferences)
+        _savedPileVenueNames = Published(initialValue: pileCameraCalibrationStore.savedVenueNames)
         _preCaptureChecklistState = Published(
             initialValue: resolvedChecklistEvaluator.evaluate(
                 CapturePreCaptureChecklistInput(
@@ -1344,6 +1349,53 @@ final class RecordViewModel: ObservableObject {
         guard framingGuidePreferences.showsSafeZone != showsSafeZone else { return }
         framingGuidePreferences.showsSafeZone = showsSafeZone
         persistFramingGuidePreferences()
+    }
+
+    func setFramingMountMode(_ mode: CaptureCameraMountMode) {
+        guard framingGuidePreferences.mountMode != mode else { return }
+        framingGuidePreferences.mountMode = mode
+        persistFramingGuidePreferences()
+    }
+
+    func setPileCameraHeight(_ height: Double) {
+        let normalized = CapturePileCameraScale.normalizedHeight(height)
+        guard framingGuidePreferences.pileHeightMeters != normalized else { return }
+        framingGuidePreferences.pileHeightMeters = normalized
+        persistFramingGuidePreferences()
+    }
+
+    func setPileCameraPitch(_ pitch: Int) {
+        let normalized = CapturePileCameraScale.normalizedPitch(pitch)
+        guard framingGuidePreferences.pilePitchDegrees != normalized else { return }
+        framingGuidePreferences.pilePitchDegrees = normalized
+        persistFramingGuidePreferences()
+    }
+
+    func setPileVenueName(_ name: String) {
+        guard framingGuidePreferences.selectedPileVenueName != name else { return }
+        framingGuidePreferences.selectedPileVenueName = name
+        persistFramingGuidePreferences()
+    }
+
+    func loadPileCalibration(for venueName: String) {
+        guard let calibration = pileCameraCalibrationStore.calibration(for: venueName) else {
+            setPileVenueName(venueName)
+            return
+        }
+        framingGuidePreferences.selectedPileVenueName = calibration.venueName
+        framingGuidePreferences.pileHeightMeters = calibration.heightMeters
+        framingGuidePreferences.pilePitchDegrees = calibration.pitchDegrees
+        persistFramingGuidePreferences()
+    }
+
+    func savePileCalibration() {
+        let calibration = CapturePileCameraCalibration(
+            venueName: framingGuidePreferences.selectedPileVenueName,
+            heightMeters: framingGuidePreferences.pileHeightMeters,
+            pitchDegrees: framingGuidePreferences.pilePitchDegrees
+        )
+        guard pileCameraCalibrationStore.save(calibration) else { return }
+        savedPileVenueNames = pileCameraCalibrationStore.savedVenueNames
     }
 
     func togglePreCaptureChecklistExpanded() {
@@ -2276,10 +2328,17 @@ struct RecordView: View {
             exposureLocked: viewModel.exposureLocked,
             whiteBalanceLocked: viewModel.whiteBalanceLocked,
             isCameraControlsEnabled: viewModel.canAdjustCameraParameters,
+            savedPileVenueNames: viewModel.savedPileVenueNames,
             onSetGuideVisible: { viewModel.setFramingGuideVisible($0) },
             onSelectCourtMode: { viewModel.setFramingCourtLineMode($0) },
             onSelectPerspective: { viewModel.setFramingMountPerspective($0) },
             onSetShowsSafeZone: { viewModel.setFramingShowsSafeZone($0) },
+            onSetMountMode: { viewModel.setFramingMountMode($0) },
+            onSetPileHeight: { viewModel.setPileCameraHeight($0) },
+            onSetPilePitch: { viewModel.setPileCameraPitch($0) },
+            onSetPileVenueName: { viewModel.setPileVenueName($0) },
+            onLoadPileVenue: { viewModel.loadPileCalibration(for: $0) },
+            onSavePileCalibration: { viewModel.savePileCalibration() },
             onSetExposureLocked: { viewModel.setExposureLocked($0) },
             onSetWhiteBalanceLocked: { viewModel.setWhiteBalanceLocked($0) },
             openSettings: viewModel.canOpenSettingsFromSheet ? { viewModel.openSystemSettings() } : nil,
@@ -3210,10 +3269,17 @@ private struct RecordSettingsSheet: View {
     let exposureLocked: Bool
     let whiteBalanceLocked: Bool
     let isCameraControlsEnabled: Bool
+    let savedPileVenueNames: [String]
     let onSetGuideVisible: (Bool) -> Void
     let onSelectCourtMode: (CaptureCourtLineMode) -> Void
     let onSelectPerspective: (CaptureCameraMountPerspective) -> Void
     let onSetShowsSafeZone: (Bool) -> Void
+    let onSetMountMode: (CaptureCameraMountMode) -> Void
+    let onSetPileHeight: (Double) -> Void
+    let onSetPilePitch: (Int) -> Void
+    let onSetPileVenueName: (String) -> Void
+    let onLoadPileVenue: (String) -> Void
+    let onSavePileCalibration: () -> Void
     let onSetExposureLocked: (Bool) -> Void
     let onSetWhiteBalanceLocked: (Bool) -> Void
     let openSettings: (() -> Void)?
@@ -3228,10 +3294,17 @@ private struct RecordSettingsSheet: View {
                     exposureLocked: exposureLocked,
                     whiteBalanceLocked: whiteBalanceLocked,
                     isCameraControlsEnabled: isCameraControlsEnabled,
+                    savedPileVenueNames: savedPileVenueNames,
                     onSetGuideVisible: onSetGuideVisible,
                     onSelectCourtMode: onSelectCourtMode,
                     onSelectPerspective: onSelectPerspective,
                     onSetShowsSafeZone: onSetShowsSafeZone,
+                    onSetMountMode: onSetMountMode,
+                    onSetPileHeight: onSetPileHeight,
+                    onSetPilePitch: onSetPilePitch,
+                    onSetPileVenueName: onSetPileVenueName,
+                    onLoadPileVenue: onLoadPileVenue,
+                    onSavePileCalibration: onSavePileCalibration,
                     onSetExposureLocked: onSetExposureLocked,
                     onSetWhiteBalanceLocked: onSetWhiteBalanceLocked
                 )
