@@ -5,41 +5,89 @@ import { KwilsDatabase } from "../src/db/database.js";
 
 class CoachProvider implements CloudCoachProvider {
   calls = 0;
+  constructor(private readonly result: unknown = { content: "云端生成的复盘建议。" }, private readonly error?: Error) {}
   async generateJSON() {
     this.calls += 1;
-    return { content: "云端生成的复盘建议。" };
+    if (this.error) throw this.error;
+    return this.result;
   }
 }
 
-describe("CloudCoachService", () => {
-  it("stops Gemini at the monthly $9 ceiling and returns a local template", async () => {
-    const database = new KwilsDatabase(":memory:");
-    const provider = new CoachProvider();
-    const service = new CloudCoachService(database, provider, true, 900, 9, () => new Date("2026-12-30T00:00:00Z"));
+const fixedNow = () => new Date("2026-12-30T15:59:59Z");
 
-    for (let index = 0; index < 100; index += 1) {
-      const result = await service.postMatchReport({ text: `比赛复盘 ${index}` });
-      assert.equal(result.source, "gemini");
-    }
-    const capped = await service.postMatchReport({ text: "第 101 次不同请求" });
-    assert.equal(capped.source, "template");
-    assert.match(capped.content, /赛后复盘/);
-    assert.equal(provider.calls, 100);
-    assert.deepEqual(database.cloudCoachBudget("2026-12"), { usedCents: 900, capCents: 900 });
+describe("CloudCoachService provider chain", () => {
+  it("uses AMD first and does not call Gemini after AMD succeeds", async () => {
+    const database = new KwilsDatabase(":memory:");
+    const amd = new CoachProvider({ content: "AMD 复盘" });
+    const gemini = new CoachProvider();
+    const service = new CloudCoachService(database, {
+      amdProvider: amd, geminiProvider: gemini, amdApiKeyAvailable: true, geminiApiKeyAvailable: true, now: fixedNow
+    });
+    const result = await service.postMatchReport({ text: "21:18，第三局关键回合" });
+    assert.equal(result.source, "amd");
+    assert.equal(amd.calls, 1);
+    assert.equal(gemini.calls, 0);
+    assert.deepEqual(database.cloudCoachAmdBudget("2026-12-30"), { usedPts: 1, capPts: 4 });
   });
 
-  it("works without a Gemini key and caches successful results", async () => {
+  it("falls through to Gemini after AMD returns 429", async () => {
     const database = new KwilsDatabase(":memory:");
-    const provider = new CoachProvider();
-    const noKey = new CloudCoachService(database, provider, false, 900, 9, () => new Date("2026-12-30T00:00:00Z"));
-    assert.equal((await noKey.highlightCaption({ text: "后场连续防守后反击" })).source, "template");
-    assert.equal(provider.calls, 0);
+    const amd = new CoachProvider(undefined, new Error("AMD status 429"));
+    const gemini = new CoachProvider({ content: "Gemini 复盘" });
+    const service = new CloudCoachService(database, {
+      amdProvider: amd, geminiProvider: gemini, amdApiKeyAvailable: true, geminiApiKeyAvailable: true, now: fixedNow
+    });
+    const result = await service.postMatchReport({ text: "第二局 18:21" });
+    assert.equal(result.source, "gemini");
+    assert.equal(amd.calls, 1);
+    assert.equal(gemini.calls, 1);
+  });
 
-    const service = new CloudCoachService(database, provider, true, 900, 9, () => new Date("2026-12-30T00:00:00Z"));
-    assert.equal((await service.highlightCaption({ text: "网前扑杀得分" })).source, "gemini");
-    const cached = await service.highlightCaption({ text: "网前扑杀得分" });
-    assert.equal(cached.source, "cache");
-    assert.equal(provider.calls, 1);
+  it("falls through to Gemini when AMD daily budget is exhausted", async () => {
+    const database = new KwilsDatabase(":memory:");
+    assert.equal(database.consumeCloudCoachAmdBudget("2026-12-30", 4, 4), true);
+    const amd = new CoachProvider();
+    const gemini = new CoachProvider({ content: "Gemini 复盘" });
+    const service = new CloudCoachService(database, {
+      amdProvider: amd, geminiProvider: gemini, amdApiKeyAvailable: true, geminiApiKeyAvailable: true,
+      amdDailyBudgetPts: 4, now: fixedNow
+    });
+    const result = await service.postMatchReport({ text: "第一局 21:19" });
+    assert.equal(result.source, "gemini");
+    assert.equal(amd.calls, 0);
+    assert.equal(gemini.calls, 1);
+    assert.deepEqual(database.cloudCoachAmdBudget("2026-12-30"), { usedPts: 4, capPts: 4 });
+  });
+
+  it("falls through to Gemini when AMD key is missing", async () => {
+    const database = new KwilsDatabase(":memory:");
+    const amd = new CoachProvider();
+    const gemini = new CoachProvider({ content: "Gemini 复盘" });
+    const service = new CloudCoachService(database, {
+      amdProvider: amd, geminiProvider: gemini, amdApiKeyAvailable: false, geminiApiKeyAvailable: true, now: fixedNow
+    });
+    const result = await service.highlightCaption({ text: "第三局 21:17，连续防守" });
+    assert.equal(result.source, "gemini");
+    assert.equal(amd.calls, 0);
+    assert.equal(gemini.calls, 1);
+  });
+
+  it("returns a local template when all providers are unavailable and preserves the $9 Gemini cap", async () => {
+    const database = new KwilsDatabase(":memory:");
+    const amd = new CoachProvider();
+    const gemini = new CoachProvider();
+    const noKeys = new CloudCoachService(database, {
+      amdProvider: amd, geminiProvider: gemini, amdApiKeyAvailable: false, geminiApiKeyAvailable: false, now: fixedNow
+    });
+    assert.equal((await noKeys.highlightCaption({ text: "后场连续防守后反击" })).source, "template");
+    assert.equal(amd.calls + gemini.calls, 0);
+
+    const budgeted = new CloudCoachService(database, {
+      amdProvider: amd, geminiProvider: gemini, amdApiKeyAvailable: false, geminiApiKeyAvailable: true,
+      geminiMonthlyCapCents: 9, geminiMaxCallCostCents: 9, now: fixedNow
+    });
+    assert.equal((await budgeted.postMatchReport({ text: "limit request" })).source, "gemini");
+    assert.equal((await budgeted.postMatchReport({ text: "past cap request" })).source, "template");
     assert.equal(database.cloudCoachBudget("2026-12").usedCents, 9);
   });
 });

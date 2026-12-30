@@ -59,8 +59,14 @@ curl -X POST http://127.0.0.1:8787/auth/register \
 | `GEMINI_API_KEY` | Optional server-only Gemini key for cloud-coach report and highlight-caption generation. |
 | `GEMINI_MODEL` | Gemini model name; defaults to `gemini-2.0-flash`. |
 | `GEMINI_TIMEOUT_MS` | Gemini timeout; defaults to 12 seconds. |
+| `AMD_API_KEY` | Optional server-only AMD Token Factory key. Read only by the server runtime; never add it to the app, repository, or logs. |
+| `AMD_BASE_URL` | AMD OpenAI-compatible API base URL; defaults to `https://developer.amd.com.cn/radeon/api/v1`. |
+| `AMD_MODEL` | AMD model; defaults to `DeepSeek-V4-Flash`. |
+| `AMD_TIMEOUT_MS` | AMD timeout; defaults to 12 seconds. |
+| `AMD_DAILY_BUDGET_PTS` | Daily AMD request budget, reserved in SQLite by Beijing calendar day; defaults to 4 pts to leave 1 pt from the 5 pt daily allowance. |
+| `AMD_MAX_CALL_COST_PTS` | Worst-case points reserved before each uncached AMD request; defaults to 1 pt. |
 | `CLOUD_COACH_MONTHLY_CAP_CENTS` | Monthly cloud-coach spend ceiling in cents; defaults to 900 ($9). |
-| `CLOUD_COACH_MAX_CALL_COST_CENTS` | Worst-case amount reserved before each uncached Gemini request; defaults to 9 cents. |
+| `CLOUD_COACH_MAX_CALL_COST_CENTS` | Worst-case amount reserved before each uncached Gemini request; defaults to 9 cents. Gemini is attempted after AMD when AMD is unconfigured, out of daily budget, or fails. |
 | `BADMINTON_NEWS_FEED_URL` | Approved HTTPS RSS source. Defaults to the official Badminton Asia feed. |
 | `BADMINTON_NEWS_TIMEOUT_MS` | News-source timeout. Defaults to 8 seconds. |
 | `BADMINTON_NEWS_CACHE_TTL_MS` | News cache lifetime. Defaults to 5 minutes. |
