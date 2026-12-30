@@ -81,6 +81,8 @@
 		B2F5C0DE0000000000000003 /* BWFScoreEngineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2F5C0DE0000000000000004 /* BWFScoreEngineTests.swift */; };
 		B2F5C0DE0000000000000101 /* RecordScorekeeper.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2F5C0DE0000000000000102 /* RecordScorekeeper.swift */; };
 		B2F5C0DE0000000000000103 /* RecordScorekeeperTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2F5C0DE0000000000000104 /* RecordScorekeeperTests.swift */; };
+		B2F5C0DE0000000000000105 /* ScoreLiveActivityModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2F5C0DE0000000000000107 /* ScoreLiveActivityModel.swift */; };
+		B2F5C0DE0000000000000106 /* ScoreLiveActivityModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2F5C0DE0000000000000108 /* ScoreLiveActivityModelTests.swift */; };
 		B3E06708497945ADE2F63808 /* RemoteCaptureSynchronization.swift in Sources */ = {isa = PBXBuildFile; fileRef = B29AB5545012A6C437AEDB27 /* RemoteCaptureSynchronization.swift */; };
 		B4944DB395665F6249D4A771 /* CaptureService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5B9B503000A23089748C8AA /* CaptureService.swift */; };
 		B52F9415A3DFC5D94E8D0BB6 /* Phase3ContractTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2DB824B6102CE59A6452993A /* Phase3ContractTests.swift */; };
@@ -217,6 +219,8 @@
 		B2F5C0DE0000000000000004 /* BWFScoreEngineTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BWFScoreEngineTests.swift; sourceTree = "<group>"; };
 		B2F5C0DE0000000000000102 /* RecordScorekeeper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordScorekeeper.swift; sourceTree = "<group>"; };
 		B2F5C0DE0000000000000104 /* RecordScorekeeperTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordScorekeeperTests.swift; sourceTree = "<group>"; };
+		B2F5C0DE0000000000000107 /* ScoreLiveActivityModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScoreLiveActivityModel.swift; sourceTree = "<group>"; };
+		B2F5C0DE0000000000000108 /* ScoreLiveActivityModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScoreLiveActivityModelTests.swift; sourceTree = "<group>"; };
 		B33AE87D4CDF2682BDCDA666 /* Observability.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Observability.swift; sourceTree = "<group>"; };
 		B5B9B503000A23089748C8AA /* CaptureService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureService.swift; sourceTree = "<group>"; };
 		B6FB0DF1F04DB60A91340C91 /* ReferenceCommunityView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReferenceCommunityView.swift; sourceTree = "<group>"; };
@@ -427,6 +431,7 @@
 				9904BF6CE444D771EBE5611F /* RecordInfrastructureTests.swift */,
 				7F20306FFB3148C6A69A938A /* RecordPhase5CaptureTests.swift */,
 				B2F5C0DE0000000000000104 /* RecordScorekeeperTests.swift */,
+				B2F5C0DE0000000000000108 /* ScoreLiveActivityModelTests.swift */,
 				A230C0DE0000000000000004 /* KwilsMotionTests.swift */,
 			);
 			path = KwilsTests;
@@ -446,6 +451,7 @@
 			isa = PBXGroup;
 			children = (
 				B2F5C0DE0000000000000002 /* BWFScoreEngine.swift */,
+				B2F5C0DE0000000000000107 /* ScoreLiveActivityModel.swift */,
 			);
 			path = Score;
 			sourceTree = "<group>";
@@ -675,6 +681,7 @@
 				0E371A19F489FEC587B378BD /* Brand.swift in Sources */,
 				A230C0DE0000000000000001 /* KwilsMotion.swift in Sources */,
 				B2F5C0DE0000000000000001 /* BWFScoreEngine.swift in Sources */,
+				B2F5C0DE0000000000000105 /* ScoreLiveActivityModel.swift in Sources */,
 				6F0AF77B98E83F56E6106CF0 /* CameraDeviceInfrastructure.swift in Sources */,
 				1EA39178CB2018F46F0A31C7 /* CaptureContext.swift in Sources */,
 				82A9465AA6518362A5B95BB7 /* CaptureDomain.swift in Sources */,
@@ -785,6 +792,7 @@
 				0CF5A2D74BF44B3B8507E3F1 /* RecordPhase5CaptureTests.swift in Sources */,
 				01D35BADC1A54334B2A07C93 /* RecordingIntegrityCheckerTests.swift in Sources */,
 				B2F5C0DE0000000000000103 /* RecordScorekeeperTests.swift in Sources */,
+				B2F5C0DE0000000000000106 /* ScoreLiveActivityModelTests.swift in Sources */,
 				A230C0DE0000000000000003 /* KwilsMotionTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
