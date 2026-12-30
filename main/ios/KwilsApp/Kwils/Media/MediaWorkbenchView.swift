@@ -250,9 +250,20 @@ struct MediaWorkbenchView: View {
                 Text("\(visibleAssets.count) 条").font(.caption.weight(.bold)).foregroundStyle(Brand.textTertiary)
             }
             if visibleAssets.isEmpty {
-                VStack(spacing: 6) {
-                    Image(systemName: searchText.isEmpty ? "play.rectangle.on.rectangle" : "magnifyingglass")
-                        .font(.largeTitle).foregroundStyle(Brand.textTertiary)
+                VStack(spacing: 10) {
+                    if searchText.isEmpty && media.assets.isEmpty {
+                        Image("FlowEmptyCourt")
+                            .resizable()
+                            .scaledToFill()
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 150)
+                            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                            .accessibilityLabel("羽毛球场地空景，开始录制后这里会显示你的回放")
+                    } else {
+                        Image(systemName: searchText.isEmpty ? "play.rectangle.on.rectangle" : "magnifyingglass")
+                            .font(.largeTitle).foregroundStyle(Brand.textTertiary)
+                            .accessibilityHidden(true)
+                    }
                     Text(searchText.isEmpty ? "当前分类还没有回放" : "没有找到相关回放")
                         .font(.subheadline.weight(.bold)).foregroundStyle(Brand.textSecondary)
                     if media.assets.isEmpty {
