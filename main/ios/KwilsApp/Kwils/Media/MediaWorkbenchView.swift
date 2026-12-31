@@ -417,6 +417,7 @@ struct AssetDetailView: View {
     @State private var creatorEntry: CreatorStudioEntry?
     @State private var scoreTimelineState: ReplayScoreTimelineLoadState = .loading
     @State private var rallyListState: ReplayRallyListLoadState = .loading
+    @State private var rallyStatisticsState: ReplayRallyStatisticsLoadState = .loading
 
     init(
         assetID: UUID,
@@ -479,6 +480,9 @@ struct AssetDetailView: View {
                     releaseControls(asset)
                     aiProgressSection(asset)
                     highlightTimeline(asset)
+                    ReplayRallyStatisticsSection(state: rallyStatisticsState, isOnline: media.isOnline) {
+                        Task { await loadScoreTimeline() }
+                    }
                     rallyListSection(asset)
                     scoreTimelineSection(asset)
                     rallyTimeline(asset)
@@ -490,7 +494,7 @@ struct AssetDetailView: View {
                 Text("素材不存在").foregroundStyle(Brand.textTertiary).padding(40)
             }
         }
-        .background(Color.white.ignoresSafeArea())
+        .background(Brand.background.ignoresSafeArea())
         .navigationTitle("素材详情").navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -804,26 +808,32 @@ struct AssetDetailView: View {
         guard let asset else {
             scoreTimelineState = .loaded(.empty)
             rallyListState = .loaded(.empty)
+            rallyStatisticsState = .empty
             return
         }
         scoreTimelineState = .loading
         rallyListState = .loading
+        rallyStatisticsState = .loading
         let outcome = await analysisReader.loadAnalysis(for: asset)
         guard !Task.isCancelled else { return }
         switch outcome {
         case .loaded(let analysis, _):
             let timeline = ReplayScoreTimelineBuilder.build(from: analysis)
+            let statistics = ReplayRallyStatistics.summarize(sessionID: analysis.sessionId, events: analysis.events)
             scoreTimelineState = .loaded(timeline)
             rallyListState = .loaded(
-                ReplayRallyListBuilder.build(from: timeline, events: analysis.events)
+                ReplayRallyListBuilder.build(from: timeline, events: analysis.events, statistics: statistics)
             )
+            rallyStatisticsState = .loaded(statistics)
         case .missing:
             scoreTimelineState = .loaded(.empty)
             rallyListState = .loaded(.empty)
+            rallyStatisticsState = .empty
         case .failed(let error):
             let message = error.errorDescription ?? "无法读取本场记分记录，请稍后重试。"
             scoreTimelineState = .failed(message)
             rallyListState = .failed(message)
+            rallyStatisticsState = .failed
         }
     }
 

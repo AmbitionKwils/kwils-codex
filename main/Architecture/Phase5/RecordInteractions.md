@@ -47,8 +47,8 @@ Note: `KwilsTests` and `KwilsUITests` have no `DEVELOPMENT_TEAM` (project.yml se
 | Camera switch while recording | device selector | `selectSlot` | Refused with banner. | CODE |
 | Snapshot | `kwils.capture.snapshot` | `captureSnapshot` | JPEG to app support. | simulated UT |
 | AI drawer | `kwils.capture.ai.*` | `PerceptionCoordinator` (feature-flag gated) | AI off/unavailable states are explicit; shuttle model absent → "暂不可用". | UI test (simulated) |
+| Replay rally statistics (M4) | Player and asset detail | `ReplayRallyStatisticsSection` → `ReplayRallyStatistics` → `BWFScoreTimelineProjector` | Shows match-wide average and maximum duration from completed local rally windows, with a beta label for segmentation. Shot metrics use explicit counts keyed by rally start event. Missing counts display as unknown in the summary and rally rows. Local statistics remain accessible offline. | CODE + unit coverage (`ReplayRallyStatisticsTests`, `MediaReplayRallyFilterTests`); dark AX3 preview provided. Simulator and device visual verification and a real shot-count source are pending. |
 | Trajectory rally candidates (M3, 测试版) | Offline Python API | `segment_rallies_from_trajectory` | Postprocessed points yield candidate intervals only. No Capture or replay integration. | CODE + UT (6 synthetic tests in `ai/tests/test_trajectory_rally.py`). Real-court evaluation pending |
-| Replay rally statistics (M4) | Pure analysis API | `ReplayRallyStatistics` → `BWFScoreTimelineProjector` | Uses completed session-event windows for durations and explicit per-rally counts for shot metrics. Missing counts remain unknown and are excluded from the shot average. Reports the longest rally by duration and by shot count separately. AI candidate boundaries retain their existing validation status. | CODE + UT (`ReplayRallyStatisticsTests`); playback UI and a shot-count provider are pending |
 
 ## 4. Vision isolation (Phase 3 AI pipeline rule)
 

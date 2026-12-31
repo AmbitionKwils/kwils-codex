@@ -104,7 +104,8 @@ final class MediaReplayRallyFilterTests: XCTestCase {
             durationSource: durationSource,
             isLongRally: isLongRally,
             serviceSummaryText: "我方发球 · 右区",
-            criticalTags: []
+            criticalTags: [],
+            shotCount: nil
         )
     }
 
@@ -554,7 +555,8 @@ final class MediaReplayRallyFilterTests: XCTestCase {
         var events: [SessionEvent] = []
 
         // Rally 1 window [4s, 19s] (15s exact) -> scored at t=21s
-        events.append(SessionEvent(sessionId: sessionID, timestamp: SessionTimelineTimestamp(seconds: 4), type: .rallyStarted, source: .system))
+        let firstStart = SessionEvent(sessionId: sessionID, timestamp: SessionTimelineTimestamp(seconds: 4), type: .rallyStarted, source: .system)
+        events.append(firstStart)
         events.append(SessionEvent(sessionId: sessionID, timestamp: SessionTimelineTimestamp(seconds: 19), type: .rallyEnded, source: .system))
         let p1 = try record(.home, in: &engine, sessionID: sessionID, at: 21, into: &events)
 
@@ -568,37 +570,52 @@ final class MediaReplayRallyFilterTests: XCTestCase {
         events.append(SessionEvent(sessionId: sessionID, timestamp: SessionTimelineTimestamp(seconds: 45), type: .rallyEnded, source: .system))
         let p3 = try record(.home, in: &engine, sessionID: sessionID, at: 58, into: &events)
 
-        let list = ReplayRallyListBuilder.build(from: events)
+        let statistics = ReplayRallyStatistics.summarize(
+            sessionID: sessionID,
+            events: events,
+            shotCountsByRallyID: [firstStart.id: 12, p2.eventId: 99]
+        )
+        let list = ReplayRallyListBuilder.build(
+            from: ReplayScoreTimelineBuilder.build(from: events),
+            events: events,
+            statistics: statistics
+        )
+        XCTAssertEqual(statistics.rallies.count, 2)
         XCTAssertEqual(list.rallies.count, 3)
         XCTAssertTrue(list.usesExactRallyWindows)
         XCTAssertTrue(list.usesScoreIntervalDurations)
 
         // Durations are [15, 8, 20] -> sorted [8, 15, 20] -> median = 15s -> p1 (15s) and p3 (20s) are long!
         XCTAssertEqual(list.longRallyThreshold.seconds, 15, accuracy: 0.001)
-        XCTAssertEqual(list.longRallyThreshold.basis, .matchMedian(sampleCount: 3))
+        XCTAssertEqual(list.longRallyThreshold.basis, ReplayLongRallyThresholdBasis.matchMedian(sampleCount: 3))
 
         let item1 = list.rallies[0]
         XCTAssertEqual(item1.id, p1.eventId)
-        XCTAssertEqual(item1.durationSource, .rallyWindow)
+        XCTAssertEqual(item1.durationSource, ReplayRallyDurationSource.rallyWindow)
         XCTAssertEqual(try XCTUnwrap(item1.durationSeconds), 15, accuracy: 0.001)
         XCTAssertEqual(item1.playbackSeekSeconds, 4, accuracy: 0.001)
         XCTAssertTrue(item1.isLongRally)
+        XCTAssertEqual(item1.shotCount, 12)
 
         let item2 = list.rallies[1]
         XCTAssertEqual(item2.id, p2.eventId)
-        XCTAssertEqual(item2.durationSource, .rallyWindow)
+        XCTAssertEqual(item2.durationSource, ReplayRallyDurationSource.rallyWindow)
         XCTAssertEqual(try XCTUnwrap(item2.durationSeconds), 8, accuracy: 0.001)
         XCTAssertEqual(item2.playbackSeekSeconds, 28, accuracy: 0.001)
         XCTAssertFalse(item2.isLongRally)
+        XCTAssertNil(item2.shotCount)
+        XCTAssertTrue(item2.accessibilityLabelText.contains("拍数未知"))
 
         let item3 = list.rallies[2]
         XCTAssertEqual(item3.id, p3.eventId)
-        XCTAssertEqual(item3.durationSource, .scoreInterval)
+        XCTAssertEqual(item3.durationSource, ReplayRallyDurationSource.scoreInterval)
         XCTAssertEqual(try XCTUnwrap(item3.durationSeconds), 20, accuracy: 0.001)
         XCTAssertEqual(item3.playbackSeekSeconds, 38, accuracy: 0.001)
         XCTAssertTrue(item3.isLongRally)
+        XCTAssertNil(item3.shotCount)
 
-        XCTAssertEqual(list.filteredRallies(filter: .longRallies).map(\.id), [p1.eventId, p3.eventId])
+        let longRallyIDs = list.filteredRallies(filter: ReplayRallyFilter.longRallies).map(\.id)
+        XCTAssertEqual(longRallyIDs, [p1.eventId, p3.eventId])
     }
 
     // MARK: - 6. Active Rally Lookup & Chinese Duration Formatting
@@ -646,7 +663,9 @@ final class MediaReplayRallyFilterTests: XCTestCase {
         _ = try record(.home, in: &engine, sessionID: sessionID, at: 10, into: &events)
         _ = try record(.away, in: &engine, sessionID: sessionID, at: 19, into: &events) // 9s
         let longHome = try record(.home, in: &engine, sessionID: sessionID, at: 47, into: &events) // 28s
-        _ = try record(.away, in: &engine, sessionID: sessionID, at: 63, into: &events) // 16s
+        events.append(SessionEvent(sessionId: sessionID, timestamp: .init(seconds: 48), type: .rallyStarted, source: .system))
+        _ = try record(.away, in: &engine, sessionID: sessionID, at: 63, into: &events)
+        events.append(SessionEvent(sessionId: sessionID, timestamp: .init(seconds: 64), type: .rallyEnded, source: .system))
         let analysis = makeAnalysis(sessionID: sessionID, events: events, scoreline: "2-2")
         let dummySourceURL = URL(fileURLWithPath: "/tmp/analysis.json")
         let asset = makeAsset(duration: 120, localPath: nil)
@@ -658,7 +677,15 @@ final class MediaReplayRallyFilterTests: XCTestCase {
         )
         defer { populatedModel.teardown() }
 
+        XCTAssertEqual(populatedModel.rallyStatisticsState, .loading)
         await populatedModel.loadScoreTimeline()
+        if case .loaded(let statistics) = populatedModel.rallyStatisticsState {
+            XCTAssertEqual(statistics.rallies.count, 1)
+            XCTAssertEqual(statistics.averageDurationSeconds, 16)
+            XCTAssertNil(statistics.averageShotCount)
+        } else {
+            XCTFail("Expected statistics from the completed rally window")
+        }
 
         let rallyList = try XCTUnwrap(populatedModel.rallyList)
         XCTAssertEqual(rallyList.rallies.count, 4)
@@ -683,6 +710,7 @@ final class MediaReplayRallyFilterTests: XCTestCase {
         defer { emptyModel.teardown() }
         await emptyModel.loadScoreTimeline()
         XCTAssertEqual(emptyModel.rallyListState, .loaded(.empty))
+        XCTAssertEqual(emptyModel.rallyStatisticsState, .empty)
         XCTAssertNil(emptyModel.rallyList)
         XCTAssertNil(emptyModel.activeRally)
 
@@ -694,6 +722,7 @@ final class MediaReplayRallyFilterTests: XCTestCase {
         )
         defer { failedModel.teardown() }
         await failedModel.loadScoreTimeline()
+        XCTAssertEqual(failedModel.rallyStatisticsState, .failed)
         if case .failed(let message) = failedModel.rallyListState {
             XCTAssertFalse(message.isEmpty)
         } else {

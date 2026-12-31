@@ -31,6 +31,7 @@ final class KwilsPlayerModel {
 
     // 回放回合列表与筛选（复用同一份 SessionAnalysis 投影）
     private(set) var rallyListState: ReplayRallyListLoadState = .loading
+    private(set) var rallyStatisticsState: ReplayRallyStatisticsLoadState = .loading
 
     var scoreTimeline: ReplayScoreTimeline? {
         if case .loaded(let timeline) = scoreTimelineState, !timeline.isEmpty {
@@ -125,22 +126,27 @@ final class KwilsPlayerModel {
     func loadScoreTimeline() async {
         scoreTimelineState = .loading
         rallyListState = .loading
+        rallyStatisticsState = .loading
         let outcome = await analysisReader.loadAnalysis(for: asset)
         guard !Task.isCancelled else { return }
         switch outcome {
         case .loaded(let analysis, _):
             let timeline = ReplayScoreTimelineBuilder.build(from: analysis)
+            let statistics = ReplayRallyStatistics.summarize(sessionID: analysis.sessionId, events: analysis.events)
             scoreTimelineState = .loaded(timeline)
             rallyListState = .loaded(
-                ReplayRallyListBuilder.build(from: timeline, events: analysis.events)
+                ReplayRallyListBuilder.build(from: timeline, events: analysis.events, statistics: statistics)
             )
+            rallyStatisticsState = .loaded(statistics)
         case .missing:
             scoreTimelineState = .loaded(.empty)
             rallyListState = .loaded(.empty)
+            rallyStatisticsState = .empty
         case .failed(let error):
             let message = error.errorDescription ?? "无法读取本场记分记录，请稍后重试。"
             scoreTimelineState = .failed(message)
             rallyListState = .failed(message)
+            rallyStatisticsState = .failed
         }
     }
 
@@ -373,6 +379,9 @@ struct KwilsPlayerView: View {
                     pipButton
                 }
                 abLoopRow
+                ReplayRallyStatisticsSection(state: model.rallyStatisticsState, isOnline: media.isOnline) {
+                    Task { await model.loadScoreTimeline() }
+                }
                 ReplayRallyListSectionView(
                     state: model.rallyListState,
                     activeRallyID: model.activeRally?.id,
