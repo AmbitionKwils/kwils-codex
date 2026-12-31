@@ -9,6 +9,8 @@
 /* Begin PBXBuildFile section */
 		D4C000000000000000000003 /* MatchMomentumAnalyzerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4C000000000000000000004 /* MatchMomentumAnalyzerTests.swift */; };
 		D4C000000000000000000001 /* MatchMomentumAnalyzer.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4C000000000000000000002 /* MatchMomentumAnalyzer.swift */; };
+		A04000000000000000000001 /* RecordingRecoveryPlan.swift in Sources */ = {isa = PBXBuildFile; fileRef = A04000000000000000000002 /* RecordingRecoveryPlan.swift */; };
+		A04000000000000000000003 /* RecordingRecoveryPlanTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A04000000000000000000004 /* RecordingRecoveryPlanTests.swift */; };
 		01A09B7004B75ECACBA9B95A /* PerceptionPipelineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 329C3F104443F53407E1A660 /* PerceptionPipelineTests.swift */; };
 		0204B0922D2D9499123DE00A /* MediaRendition.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F4CE0FBB029D28D7E4AC525 /* MediaRendition.swift */; };
 		07C583A2D3FE79454857A7E4 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1956C5EE3847148BD64C1973 /* Models.swift */; };
@@ -147,6 +149,8 @@
 /* Begin PBXFileReference section */
 		D4C000000000000000000002 /* MatchMomentumAnalyzer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MatchMomentumAnalyzer.swift; sourceTree = "<group>"; };
 		D4C000000000000000000004 /* MatchMomentumAnalyzerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MatchMomentumAnalyzerTests.swift; sourceTree = "<group>"; };
+		A04000000000000000000002 /* RecordingRecoveryPlan.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingRecoveryPlan.swift; sourceTree = "<group>"; };
+		A04000000000000000000004 /* RecordingRecoveryPlanTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingRecoveryPlanTests.swift; sourceTree = "<group>"; };
 		03BE77193270ABACB69932FD /* CourtCalibration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CourtCalibration.swift; sourceTree = "<group>"; };
 		0500CFABBBC86BDE0808EB63 /* CameraDeviceInfrastructure.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraDeviceInfrastructure.swift; sourceTree = "<group>"; };
 		0530B18E5CB6A09A7F64F3B9 /* RuntimeEnvironment.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RuntimeEnvironment.swift; sourceTree = "<group>"; };
@@ -404,6 +408,7 @@
 				9D26D4341CA9AB42D5410014 /* MasterTimeline.swift */,
 				9FEE56CB8C3928014EA4F64D /* RecordingSessionManager.swift */,
 				01D35BADC1A54334B2A07C92 /* RecordingIntegrityChecker.swift */,
+				A04000000000000000000002 /* RecordingRecoveryPlan.swift */,
 			);
 			path = Capture;
 			sourceTree = "<group>";
@@ -429,6 +434,7 @@
 				8A9CCCEF38037BFD7F271D3C /* ProfilePhase3Tests.swift */,
 				F4A100160000000000000006 /* RecordFramingGuideTests.swift */,
 				01D35BADC1A54334B2A07C94 /* RecordingIntegrityCheckerTests.swift */,
+				A04000000000000000000004 /* RecordingRecoveryPlanTests.swift */,
 				9904BF6CE444D771EBE5611F /* RecordInfrastructureTests.swift */,
 				7F20306FFB3148C6A69A938A /* RecordPhase5CaptureTests.swift */,
 				B2F5C0DE0000000000000104 /* RecordScorekeeperTests.swift */,
@@ -738,6 +744,7 @@
 				CC2DE74686747493E413C218 /* RecordingReviewSheet.swift in Sources */,
 				97DDC401C32676150AF18467 /* RecordingSessionManager.swift in Sources */,
 				01D35BADC1A54334B2A07C91 /* RecordingIntegrityChecker.swift in Sources */,
+				A04000000000000000000001 /* RecordingRecoveryPlan.swift in Sources */,
 				B5F0B6AF5099FBF565BA468E /* ReferenceArenaView.swift in Sources */,
 				1831DAE741B7769B1B45AB40 /* ReferenceCaptureView.swift in Sources */,
 				CDB87630E7BDDB760C4A0907 /* ReferenceCommunityView.swift in Sources */,
@@ -791,6 +798,7 @@
 				0CD5D7E40ECBBDC51943EB46 /* RecordInfrastructureTests.swift in Sources */,
 				0CF5A2D74BF44B3B8507E3F1 /* RecordPhase5CaptureTests.swift in Sources */,
 				01D35BADC1A54334B2A07C93 /* RecordingIntegrityCheckerTests.swift in Sources */,
+				A04000000000000000000003 /* RecordingRecoveryPlanTests.swift in Sources */,
 				B2F5C0DE0000000000000103 /* RecordScorekeeperTests.swift in Sources */,
 				D4C000000000000000000003 /* MatchMomentumAnalyzerTests.swift in Sources */,
 				A230C0DE0000000000000003 /* KwilsMotionTests.swift in Sources */,
