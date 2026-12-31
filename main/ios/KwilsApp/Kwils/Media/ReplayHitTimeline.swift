@@ -20,9 +20,36 @@ struct ReplayHitTimelineItem: Identifiable, Hashable, Sendable {
 
     var playbackSeekSeconds: TimeInterval { timestamp.seconds }
     var title: String { "击球候选（测试版）" }
+    var timeLabel: String {
+        let milliseconds = timestamp.microseconds / 1_000
+        return String(format: "%02lld:%02lld.%03lld", milliseconds / 60_000, milliseconds / 1_000 % 60, milliseconds % 1_000)
+    }
 }
 
 enum ReplayHitTimelineBuilder {
+    /// Only explicitly tagged M3 observations carry hit evidence.
+    static func candidates(sessionID: UUID, events: [SessionEvent]) -> [ReplayHitCandidate] {
+        var seen = Set<UUID>()
+        return events.compactMap { event in
+            guard event.sessionId == sessionID, event.type == .shuttleDetected,
+                  event.source == .shuttleProvider, event.metadata["hit_candidate"] == "trajectory_v1",
+                  seen.insert(event.id).inserted else { return nil }
+            return ReplayHitCandidate(
+                id: event.id, sessionSeconds: event.timestamp.seconds,
+                confidence: event.confidence, source: event.source.rawValue
+            )
+        }
+    }
+
+    static func nearest(
+        in items: [ReplayHitTimelineItem], at seconds: TimeInterval, tolerance: TimeInterval
+    ) -> ReplayHitTimelineItem? {
+        guard let item = items.min(by: {
+            abs($0.playbackSeekSeconds - seconds) < abs($1.playbackSeekSeconds - seconds)
+        }), abs(item.playbackSeekSeconds - seconds) <= tolerance else { return nil }
+        return item
+    }
+
     /// Projects candidates for one recording with a known, positive playback duration.
     /// An optional recorded rally window includes its start and excludes its end.
     static func build(
