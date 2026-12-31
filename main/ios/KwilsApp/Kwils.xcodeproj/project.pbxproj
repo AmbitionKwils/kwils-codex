@@ -85,6 +85,8 @@
 		B2F5C0DE0000000000000003 /* BWFScoreEngineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2F5C0DE0000000000000004 /* BWFScoreEngineTests.swift */; };
 		B2F5C0DE0000000000000101 /* RecordScorekeeper.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2F5C0DE0000000000000102 /* RecordScorekeeper.swift */; };
 		B2F5C0DE0000000000000103 /* RecordScorekeeperTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2F5C0DE0000000000000104 /* RecordScorekeeperTests.swift */; };
+		B2F5C0DE0000000000000105 /* ScoreLiveActivityModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2F5C0DE0000000000000107 /* ScoreLiveActivityModel.swift */; };
+		B2F5C0DE0000000000000106 /* ScoreLiveActivityModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2F5C0DE0000000000000108 /* ScoreLiveActivityModelTests.swift */; };
 		B3E06708497945ADE2F63808 /* RemoteCaptureSynchronization.swift in Sources */ = {isa = PBXBuildFile; fileRef = B29AB5545012A6C437AEDB27 /* RemoteCaptureSynchronization.swift */; };
 		B4944DB395665F6249D4A771 /* CaptureService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5B9B503000A23089748C8AA /* CaptureService.swift */; };
 		B52F9415A3DFC5D94E8D0BB6 /* Phase3ContractTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2DB824B6102CE59A6452993A /* Phase3ContractTests.swift */; };
@@ -100,6 +102,8 @@
 		CDB87630E7BDDB760C4A0907 /* ReferenceCommunityView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B6FB0DF1F04DB60A91340C91 /* ReferenceCommunityView.swift */; };
 		D02600000000000000000001 /* CommunityFeedComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = D02600000000000000000002 /* CommunityFeedComponents.swift */; };
 		D02600000000000000000003 /* CommunityPostDetailComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = D02600000000000000000004 /* CommunityPostDetailComponents.swift */; };
+		D02600000000000000000005 /* CommunitySearchView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D02600000000000000000006 /* CommunitySearchView.swift */; };
+		D02600000000000000000007 /* CommunityPublishComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = D02600000000000000000008 /* CommunityPublishComponents.swift */; };
 		CFE3906E9DDEF58F5472A441 /* MediaTaskCentersView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 73AFE0755AD4E70A08898C7D /* MediaTaskCentersView.swift */; };
 		CFF4450EAC73F7537C6DFE0E /* AppStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA9DF8BAF6A27E0E60460C81 /* AppStore.swift */; };
 		D4A000000000000000000001 /* SessionAnalysisReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4A000000000000000000002 /* SessionAnalysisReader.swift */; };
@@ -225,11 +229,15 @@
 		B2F5C0DE0000000000000004 /* BWFScoreEngineTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BWFScoreEngineTests.swift; sourceTree = "<group>"; };
 		B2F5C0DE0000000000000102 /* RecordScorekeeper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordScorekeeper.swift; sourceTree = "<group>"; };
 		B2F5C0DE0000000000000104 /* RecordScorekeeperTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordScorekeeperTests.swift; sourceTree = "<group>"; };
+		B2F5C0DE0000000000000107 /* ScoreLiveActivityModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScoreLiveActivityModel.swift; sourceTree = "<group>"; };
+		B2F5C0DE0000000000000108 /* ScoreLiveActivityModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScoreLiveActivityModelTests.swift; sourceTree = "<group>"; };
 		B33AE87D4CDF2682BDCDA666 /* Observability.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Observability.swift; sourceTree = "<group>"; };
 		B5B9B503000A23089748C8AA /* CaptureService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureService.swift; sourceTree = "<group>"; };
 		B6FB0DF1F04DB60A91340C91 /* ReferenceCommunityView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReferenceCommunityView.swift; sourceTree = "<group>"; };
 		D02600000000000000000002 /* CommunityFeedComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommunityFeedComponents.swift; sourceTree = "<group>"; };
 		D02600000000000000000004 /* CommunityPostDetailComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommunityPostDetailComponents.swift; sourceTree = "<group>"; };
+		D02600000000000000000006 /* CommunitySearchView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommunitySearchView.swift; sourceTree = "<group>"; };
+		D02600000000000000000008 /* CommunityPublishComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommunityPublishComponents.swift; sourceTree = "<group>"; };
 		BA9DF8BAF6A27E0E60460C81 /* AppStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppStore.swift; sourceTree = "<group>"; };
 		BABD9A49DAA94FF3707EFB7D /* HomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeView.swift; sourceTree = "<group>"; };
 		BCB43BC5A11F71607778AB3D /* Info-Release.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = "Info-Release.plist"; sourceTree = "<group>"; };
@@ -347,6 +355,8 @@
 				B6FB0DF1F04DB60A91340C91 /* ReferenceCommunityView.swift */,
 				D02600000000000000000002 /* CommunityFeedComponents.swift */,
 				D02600000000000000000004 /* CommunityPostDetailComponents.swift */,
+				D02600000000000000000006 /* CommunitySearchView.swift */,
+				D02600000000000000000008 /* CommunityPublishComponents.swift */,
 				EE6121F53493964F8F6EAF19 /* ReferenceDesignComponents.swift */,
 				C22F42E2E6D3AF44291A6AF7 /* ReferenceHomeView.swift */,
 				4881C21916AEB614E13A76CA /* ReferenceProfileView.swift */,
@@ -438,6 +448,7 @@
 				9904BF6CE444D771EBE5611F /* RecordInfrastructureTests.swift */,
 				7F20306FFB3148C6A69A938A /* RecordPhase5CaptureTests.swift */,
 				B2F5C0DE0000000000000104 /* RecordScorekeeperTests.swift */,
+				B2F5C0DE0000000000000108 /* ScoreLiveActivityModelTests.swift */,
 				A230C0DE0000000000000004 /* KwilsMotionTests.swift */,
 			);
 			path = KwilsTests;
@@ -457,6 +468,7 @@
 			isa = PBXGroup;
 			children = (
 				B2F5C0DE0000000000000002 /* BWFScoreEngine.swift */,
+				B2F5C0DE0000000000000107 /* ScoreLiveActivityModel.swift */,
 			);
 			path = Score;
 			sourceTree = "<group>";
@@ -687,6 +699,7 @@
 				0E371A19F489FEC587B378BD /* Brand.swift in Sources */,
 				A230C0DE0000000000000001 /* KwilsMotion.swift in Sources */,
 				B2F5C0DE0000000000000001 /* BWFScoreEngine.swift in Sources */,
+				B2F5C0DE0000000000000105 /* ScoreLiveActivityModel.swift in Sources */,
 				6F0AF77B98E83F56E6106CF0 /* CameraDeviceInfrastructure.swift in Sources */,
 				1EA39178CB2018F46F0A31C7 /* CaptureContext.swift in Sources */,
 				82A9465AA6518362A5B95BB7 /* CaptureDomain.swift in Sources */,
@@ -750,6 +763,8 @@
 				CDB87630E7BDDB760C4A0907 /* ReferenceCommunityView.swift in Sources */,
 				D02600000000000000000001 /* CommunityFeedComponents.swift in Sources */,
 				D02600000000000000000003 /* CommunityPostDetailComponents.swift in Sources */,
+				D02600000000000000000005 /* CommunitySearchView.swift in Sources */,
+				D02600000000000000000007 /* CommunityPublishComponents.swift in Sources */,
 				3B75D50D54254B42B91F8381 /* ReferenceDesignComponents.swift in Sources */,
 				9100DD345EC93851C93868B4 /* ReferenceHomeView.swift in Sources */,
 				88A74E3892637375F26EB4B2 /* ReferenceProfileView.swift in Sources */,
@@ -801,6 +816,7 @@
 				A04000000000000000000003 /* RecordingRecoveryPlanTests.swift in Sources */,
 				B2F5C0DE0000000000000103 /* RecordScorekeeperTests.swift in Sources */,
 				D4C000000000000000000003 /* MatchMomentumAnalyzerTests.swift in Sources */,
+				B2F5C0DE0000000000000106 /* ScoreLiveActivityModelTests.swift in Sources */,
 				A230C0DE0000000000000003 /* KwilsMotionTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
