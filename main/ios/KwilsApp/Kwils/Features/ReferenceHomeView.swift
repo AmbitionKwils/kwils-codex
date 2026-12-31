@@ -28,6 +28,7 @@ struct ReferenceHomeView: View {
     @State private var cachedSnapshot = TodaySnapshotCache().load()
     @State private var showActivityCenter = false
     @State private var showDeviceDetail = false
+    @State private var showRecordingHelp = false
     private let todayService = TodayService()
     private let snapshotCache = TodaySnapshotCache()
 
@@ -64,6 +65,9 @@ struct ReferenceHomeView: View {
         .navigationBarHidden(true)
         .sheet(isPresented: $showActivityCenter) {
             NavigationStack { ActivityCenterView(jobs: snapshot.processingJobs) }
+        }
+        .sheet(isPresented: $showRecordingHelp) {
+            NavigationStack { RecordingHelpView() }
         }
         .sheet(isPresented: $showDeviceDetail) {
             NavigationStack {
@@ -598,9 +602,9 @@ struct ReferenceHomeView: View {
                 quickAction(
                     icon: "questionmark.circle.fill",
                     title: "录制帮助",
-                    detail: "独立帮助页即将开放",
+                    detail: "权限、机位与中断恢复",
                     color: ReferenceDesign.accentGuide,
-                    action: { store.notice = "录制帮助页即将开放；当前请从录像页查看权限与机位状态。" }
+                    action: { showRecordingHelp = true }
                 )
             }
         }
