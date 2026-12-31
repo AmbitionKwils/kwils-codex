@@ -79,7 +79,11 @@ enum MatchMomentumAnalyzer {
         var runStartIndex = 0
         var runLength = 0
         var turningPoints: [MatchMomentumTurningPoint] = []
-        var longRallyWins: [MatchSide: Int] = [:]
+        // Seed every side so a side that lost all long rallies reports 0 wins
+        // instead of a missing key (nil).
+        var longRallyWins: [MatchSide: Int] = Dictionary(
+            uniqueKeysWithValues: MatchSide.allCases.map { ($0, 0) }
+        )
         var longRallyCount = 0
 
         for (index, point) in points.enumerated() {
