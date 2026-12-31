@@ -31,6 +31,23 @@ assert [(r.start_time, r.end_time) for r in candidates] == [(1.0, 3.0)]
 
 轨迹没有球员运动信号，因此独立于 `rally_baseline.py` 的多信号规则，不填球员数据、不估球速。阈值受帧率、画面分辨率和机位影响，捡球可能误入候选，长时间遮挡可能拆散回合。`tests/test_trajectory_rally.py` 仅用合成数据验证逻辑，没有真实球场 F1，发布门禁保持 BLOCKED。
 
+## 从轨迹生成击球事件候选（测试版）
+
+在 `main/ai` 下用合成轨迹验证。可传入单个回合的轨迹切片，保留原始帧号。
+
+```python
+from eval.trajectory_hits import detect_hits_from_trajectory
+from eval.trajectory_postprocess import postprocess_trajectory
+
+synthetic = [(i, 6 * abs(i - 30), 5, 0.8) for i in range(20, 41)]
+hit, = detect_hits_from_trajectory(postprocess_trajectory(synthetic).points, fps=10)
+assert (hit.frame, hit.timestamp_sec, hit.badge) == (30, 3.0, "测试版")
+```
+
+沿用恒定帧率时间轴，只比较连续实测点。缺帧、缺坐标、插值或低于默认置信门槛的观测会中断窗口。默认每步至少移动 2 像素。三点形成至少 90° 的转向时取转折帧，四点中间一步位移至少为两侧各自的两倍时取该步结束帧。两者同时触发时采用转向证据。相距不足 0.12 秒的候选保留置信度较高者，已知优先于未知，同分保留较早者。
+
+`confidence` 取证据窗口中最低的检测置信度，任一点未提供分数则为 `None`。击球是否真实发生仍未知，空列表仅表示证据不足。画面抖动、落地反弹可能误报，平滑和遮挡可能掩盖击球。仅判断相对像素位移峰值，不输出球速。合成测试没有提供真实击球准确率或置信度校准。
+
 ## 验证范围与限制
 
 `main/ai/tests/test_trajectory_postprocess.py` 使用内嵌的合成坐标序列，仅验证漏检插值、长缺口保留断开、离群与低置信过滤、空输入、全漏检和输入帧顺序校验。没有授权真实视频数据集，也没有实测精度、真实机位表现或球速指标。本实现是测试版后处理基线，不能据此声称能准确还原轨迹或落点。
