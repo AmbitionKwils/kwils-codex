@@ -156,7 +156,7 @@ final class RecordingSessionManagerTests: XCTestCase {
         )
         let recovered = try await relaunched.recoverInterruptedSessions()
         let manifest = try await relaunched.loadManifest(sessionID: session.id)
-        let pending = try await relaunched.pendingPlaybackRecoverySessions()
+        let pending = try await relaunched.pendingInterruptedSessions()
 
         XCTAssertEqual(recovered.map(\.id), [session.id])
         XCTAssertEqual(manifest.status, .interrupted)
@@ -196,7 +196,8 @@ final class RecordingSessionManagerTests: XCTestCase {
         XCTAssertEqual(manifest.localState, .available)
         XCTAssertEqual(manifest.segments.map(\.status), [.complete, .failed, .failed])
         XCTAssertTrue(FileManager.default.fileExists(atPath: first.path))
-        XCTAssertFalse(FileManager.default.fileExists(atPath: empty.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: empty.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: corrupt.path))
     }
 
     func testRecoveryMarksSessionFailedWhenOnlyWritingSegmentIsEmpty() async throws {
@@ -213,12 +214,36 @@ final class RecordingSessionManagerTests: XCTestCase {
         )
         let recovered = try await relaunched.recoverInterruptedSessions()
         let manifest = try await relaunched.loadManifest(sessionID: session.id)
-        let pending = try await relaunched.pendingPlaybackRecoverySessions()
+        let pending = try await relaunched.pendingInterruptedSessions()
 
         XCTAssertEqual(recovered.map(\.id), [session.id])
         XCTAssertEqual(manifest.status, .interrupted)
         XCTAssertEqual(manifest.localState, .failed)
-        XCTAssertTrue(pending.isEmpty)
+        XCTAssertEqual(pending.map(\.id), [session.id])
+
+        let blocked = try await relaunched.recoveryCandidate(for: session.id)
+        XCTAssertEqual(blocked.notice.actions, [.discard])
+        XCTAssertEqual(blocked.notice.reviewCount, 1)
+        XCTAssertTrue(blocked.segmentURLs.isEmpty)
+
+        try await relaunched.discardRecovery(sessionID: session.id)
+        let nextLaunch = RecordingSessionManager(rootURL: root)
+        let afterDiscard = try await nextLaunch.pendingInterruptedSessions()
+        XCTAssertTrue(afterDiscard.isEmpty)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: empty.path))
+    }
+
+    func testActiveOrAbsentSessionHasNoPendingRecovery() async throws {
+        let root = temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let manager = RecordingSessionManager(rootURL: root)
+        let empty = try await manager.pendingInterruptedSessions()
+        XCTAssertTrue(empty.isEmpty)
+
+        _ = try await manager.createSession(primaryCameraId: "camera-1", cameraIds: ["camera-1"])
+        try await manager.noteInterruption()
+        let pendingWhileActive = try await manager.pendingInterruptedSessions()
+        XCTAssertTrue(pendingWhileActive.isEmpty)
     }
 
     func testMarkRecoveredPlaybackIsIdempotentAndClearsPendingRecovery() async throws {
@@ -232,7 +257,7 @@ final class RecordingSessionManagerTests: XCTestCase {
 
         let relaunched = RecordingSessionManager(rootURL: root)
         _ = try await relaunched.recoverInterruptedSessions()
-        let beforePending = try await relaunched.pendingPlaybackRecoverySessions()
+        let beforePending = try await relaunched.pendingInterruptedSessions()
         XCTAssertEqual(beforePending.map(\.id), [session.id])
 
         let export = await relaunched.exportURL(for: session.id)
@@ -242,7 +267,7 @@ final class RecordingSessionManagerTests: XCTestCase {
             playbackURL: export,
             duration: 12
         )
-        let afterPending = try await relaunched.pendingPlaybackRecoverySessions()
+        let afterPending = try await relaunched.pendingInterruptedSessions()
 
         XCTAssertEqual(updated.status, .interrupted)
         XCTAssertEqual(updated.localState, .available)
@@ -1203,7 +1228,7 @@ final class CaptureResiliencePolicyTests: XCTestCase {
         )
     }
 
-    func testProgressCheckpointAutoStopAndRecoveryBannerCopy() {
+    func testProgressCheckpointAutoStopAndRecoveredRecordingMetadata() {
         let scoredProgress = CaptureStatusBannerBuilder.progressCheckpointLabel(
             elapsedSeconds: 1125,
             gameTitle: "第 2 局",
@@ -1239,40 +1264,6 @@ final class CaptureResiliencePolicyTests: XCTestCase {
             isRecovered: true
         )
         XCTAssertEqual(recoveredSilentMeta.tags, ["本地", "本机录像", "无声", "中断恢复"])
-        XCTAssertTrue(recoveredSilentMeta.reviewNotes.contains("异常中断自动恢复"))
-
-        XCTAssertEqual(
-            CaptureStatusBannerBuilder.recoveryBannerMessage(
-                importedCount: 1,
-                latestDurationSeconds: 75,
-                unmergeableCount: 0,
-                emptyCount: 0
-            ),
-            "已自动恢复上次异常中断的录像（01:15），可直接点击回放查看。"
-        )
-        XCTAssertTrue(
-            CaptureStatusBannerBuilder.recoveryBannerMessage(
-                importedCount: 0,
-                latestDurationSeconds: 0,
-                unmergeableCount: 1,
-                emptyCount: 0
-            )?.contains("原始文件已保留在本地") == true
-        )
-        XCTAssertTrue(
-            CaptureStatusBannerBuilder.recoveryBannerMessage(
-                importedCount: 0,
-                latestDurationSeconds: 0,
-                unmergeableCount: 0,
-                emptyCount: 1
-            )?.contains("未检测到可恢复") == true
-        )
-        XCTAssertNil(
-            CaptureStatusBannerBuilder.recoveryBannerMessage(
-                importedCount: 0,
-                latestDurationSeconds: 0,
-                unmergeableCount: 0,
-                emptyCount: 0
-            )
-        )
+        XCTAssertTrue(recoveredSilentMeta.reviewNotes.contains("异常中断恢复"))
     }
 }

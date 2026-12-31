@@ -706,7 +706,7 @@ final class RecordPhase5CaptureTests: XCTestCase {
         vm.shutdown()
     }
 
-    func testCoordinatorRecoversPlayableWritingSegmentAfterCrashWithScorelineIdempotently() async throws {
+    func testCoordinatorKeepsPlayableCrashSegmentOnlyAfterConfirmation() async throws {
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent("kwils-crash-recovery-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -770,11 +770,22 @@ final class RecordPhase5CaptureTests: XCTestCase {
         )
         coordinator.configure(store: store, media: media)
 
-        let firstRun = try await coordinator.recoverInterruptedSessionsAndImport()
-        XCTAssertEqual(firstRun.summary.importedRecordingIDs.count, 1)
-        XCTAssertEqual(firstRun.summary.unmergeableSessionCount, 0)
-        XCTAssertEqual(firstRun.summary.emptyInterruptedSessionCount, 0)
-        let recoveredRecording = try XCTUnwrap(firstRun.latestRecording)
+        let corruptSegmentURL = try await crashedManager.reserveNextSegment(cameraId: "camera-1")
+        try Data("truncated-header".utf8).write(to: corruptSegmentURL)
+        let notices = try await coordinator.loadRecordingRecoveryNotices()
+        let notice = try XCTUnwrap(notices.first)
+        XCTAssertEqual(notices.count, 1)
+        XCTAssertEqual(notice.keptSegmentIndices, [0])
+        XCTAssertEqual(notice.reviewCount, 1)
+        XCTAssertFalse(store.recordings.contains { $0.tags.contains("中断恢复") })
+        let beforeConfirmation = try await relaunchedManager.loadManifest(sessionID: crashedSession.id)
+        XCTAssertNil(beforeConfirmation.playbackURL)
+
+        let recoveredRecording = try await coordinator.keepRecoveredRecording(notice)
+        XCTAssertTrue(recoveredRecording.title.contains("不完整"))
+        XCTAssertNotEqual(recoveredRecording.localURL, writingSegmentURL)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: writingSegmentURL.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: corruptSegmentURL.path))
         XCTAssertTrue(recoveredRecording.tags.contains("中断恢复"))
         XCTAssertTrue(recoveredRecording.tags.contains("无声"))
         XCTAssertEqual(recoveredRecording.scoreline, "15-12")
@@ -786,10 +797,14 @@ final class RecordPhase5CaptureTests: XCTestCase {
         XCTAssertEqual(persistedManifest.segments.first?.status, .complete)
         XCTAssertNotNil(persistedManifest.playbackURL)
 
-        // Second launch must be idempotent and never duplicate the recovered recording.
-        let secondRun = try await coordinator.recoverInterruptedSessionsAndImport()
-        XCTAssertTrue(secondRun.summary.importedRecordingIDs.isEmpty)
-        XCTAssertNil(secondRun.latestRecording)
+        let secondRun = try await coordinator.loadRecordingRecoveryNotices()
+        XCTAssertTrue(secondRun.isEmpty)
+        do {
+            _ = try await coordinator.keepRecoveredRecording(notice)
+            XCTFail("The same recovery must not be kept twice")
+        } catch RecordingSessionManager.SessionError.recoveryUnavailable {
+            // The persisted playback resolves the recovery.
+        }
         XCTAssertEqual(store.recordings.filter { $0.tags.contains("中断恢复") }.count, 1)
     }
 

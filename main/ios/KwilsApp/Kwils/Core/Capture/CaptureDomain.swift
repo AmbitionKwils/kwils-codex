@@ -445,7 +445,7 @@ enum CaptureRecordingMetadataBuilder {
         let markerNotes = markerDescriptions.isEmpty
             ? nil
             : "录制标记：\(markerDescriptions.joined(separator: "、"))"
-        let recoveryNote = isRecovered ? "异常中断自动恢复" : nil
+        let recoveryNote = isRecovered ? "异常中断恢复" : nil
 
         guard audioStatus.isSilent else {
             var tags = ["本地", "本机录像"]
@@ -858,26 +858,5 @@ enum CaptureStatusBannerBuilder {
             return "\(base)\(analysisPersistenceMessage)"
         }
         return base
-    }
-
-    static func recoveryBannerMessage(
-        importedCount: Int,
-        latestDurationSeconds: Int,
-        unmergeableCount: Int,
-        emptyCount: Int
-    ) -> String? {
-        if importedCount == 1 {
-            return "已自动恢复上次异常中断的录像（\(formatDuration(latestDurationSeconds))），可直接点击回放查看。"
-        }
-        if importedCount > 1 {
-            return "已自动恢复 \(importedCount) 段异常中断的录像，可直接点击回放查看。"
-        }
-        if unmergeableCount > 0 {
-            return "发现 \(unmergeableCount) 个异常中断的录像会话，部分分段无法自动合并，原始文件已保留在本地。"
-        }
-        if emptyCount > 0 {
-            return "上次录像异常中断，未检测到可恢复的录像分段。"
-        }
-        return nil
     }
 }
