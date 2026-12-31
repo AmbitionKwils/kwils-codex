@@ -1,7 +1,7 @@
 import SwiftUI
 
-fileprivate extension ReferenceCommunityView {
-    var header: some View {
+extension ReferenceCommunityView {
+    internal var header: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 8) {
@@ -51,7 +51,7 @@ fileprivate extension ReferenceCommunityView {
         .padding(.top, 4)
     }
 
-    func headerIcon(_ systemName: String, action: @escaping () -> Void) -> some View {
+    fileprivate func headerIcon(_ systemName: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: systemName)
                 .font(.system(size: 18, weight: .semibold))
@@ -63,7 +63,7 @@ fileprivate extension ReferenceCommunityView {
         .buttonStyle(.plain)
     }
 
-    var categoryTabs: some View {
+    internal var categoryTabs: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 10) {
                 ForEach(CommunityCategoryTab.allCases, id: \.self) { category in
@@ -88,7 +88,7 @@ fileprivate extension ReferenceCommunityView {
         }
     }
 
-    var trendingTopics: [String] {
+    internal var trendingTopics: [String] {
         var ordered: [String] = []
         for item in currentPosts.flatMap(\.topics).sorted(by: { $0.postCount > $1.postCount }).map(\.displayName)
         where !item.isEmpty && !ordered.contains(item) {
@@ -97,7 +97,7 @@ fileprivate extension ReferenceCommunityView {
         return Array(ordered.prefix(8))
     }
 
-    var trendingSection: some View {
+    internal var trendingSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Trending Topics")
                 .font(.system(size: 15, weight: .bold))
@@ -118,7 +118,7 @@ fileprivate extension ReferenceCommunityView {
     }
 
     @ViewBuilder
-    var stateBanner: some View {
+    internal var stateBanner: some View {
         switch feedModel.state(for: selectedPrimaryTab) {
         case .offlineWithCache:
             Label("网络不可用，当前显示缓存内容。", systemImage: "wifi.slash")

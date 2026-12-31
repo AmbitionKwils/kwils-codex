@@ -14,7 +14,7 @@ enum CommunityPrimaryTab: String, CaseIterable, Hashable {
     case latest = "最新"
 }
 
-fileprivate enum CommunityCategoryTab: String, CaseIterable, Hashable {
+enum CommunityCategoryTab: String, CaseIterable, Hashable {
     case all = "全部"
     case match = "比赛"
     case training = "训练"
@@ -2104,15 +2104,15 @@ struct ReferenceCommunityView: View {
     @Environment(AppStore.self) private var store
     @Environment(MediaStore.self) private var media
 
-    fileprivate let openNotifications: () -> Void
+    let openNotifications: () -> Void
     @Binding private var requestedPostID: UUID?
 
-    @State fileprivate var selectedPrimaryTab: CommunityPrimaryTab = .recommend
-    @State fileprivate var selectedCategory: CommunityCategoryTab = .all
+    @State var selectedPrimaryTab: CommunityPrimaryTab = .recommend
+    @State var selectedCategory: CommunityCategoryTab = .all
     @State fileprivate var showComposer = false
-    @State fileprivate var showSearch = false
+    @State var showSearch = false
     @State private var selectedDetail: ReferenceCommunityDetailSelection?
-    @State fileprivate var feedModel = CommunityFeedViewModel()
+    @State var feedModel = CommunityFeedViewModel()
     @State private var videoCoordinator = FeedVideoCoordinator()
     @State private var viewportFrame: CGRect = .zero
     @State private var cardFrames: [UUID: CGRect] = [:]
@@ -2350,7 +2350,7 @@ struct ReferenceCommunityView: View {
         }
     }
 
-    fileprivate var currentPosts: [Post] {
+    var currentPosts: [Post] {
         feedModel.posts(for: selectedPrimaryTab)
     }
 
