@@ -156,6 +156,7 @@ struct ReplayRallyItem: Identifiable, Hashable, Sendable {
     let isLongRally: Bool
     let serviceSummaryText: String
     let criticalTags: [ReplayScoreCriticalTag]
+    let shotCount: Int?
 
     /// 点击该回合时播放器的目标跳转时刻：
     /// 有起点锚点（精确回合起点或上一分锚点）时跳至回合起点以便回看整球；无起点时跳至记分时刻。
@@ -205,7 +206,11 @@ struct ReplayRallyItem: Identifiable, Hashable, Sendable {
     }
 
     var detailSummaryText: String {
-        "\(durationText) · \(serviceSummaryText)"
+        "\(durationText) · \(shotCountText) · \(serviceSummaryText)"
+    }
+
+    private var shotCountText: String {
+        shotCount.map { "拍数 \($0) 拍" } ?? "拍数未知"
     }
 
     var primaryCriticalTag: ReplayScoreCriticalTag? {
@@ -218,7 +223,8 @@ struct ReplayRallyItem: Identifiable, Hashable, Sendable {
             "起点 \(seekTimestampText)",
             "比分 \(scoreAfter.home) 比 \(scoreAfter.away)",
             scoringSideBadgeText,
-            durationText
+            durationText,
+            shotCountText
         ]
         if isLongRally {
             parts.append("长回合")
@@ -560,7 +566,8 @@ enum ReplayRallyListBuilder {
     static func build(
         from scoreTimeline: ReplayScoreTimeline,
         events: [SessionEvent] = [],
-        thresholdPolicy: ReplayLongRallyThresholdPolicy = .standard
+        thresholdPolicy: ReplayLongRallyThresholdPolicy = .standard,
+        statistics: ReplayRallyStatistics? = nil
     ) -> ReplayRallyList {
         guard !scoreTimeline.items.isEmpty else {
             return .empty
@@ -580,6 +587,11 @@ enum ReplayRallyListBuilder {
         } else {
             alignedRalliesByScoreEventID = [:]
         }
+
+        let recordedShotCounts = (statistics?.rallies ?? []).compactMap { rally in
+            rally.shotCount.map { (rally.id, $0) }
+        }
+        let shotCountsByWindowID = Dictionary(recordedShotCounts, uniquingKeysWith: { first, _ in first })
 
         struct RawRally {
             let item: ReplayScoreEventItem
@@ -707,7 +719,8 @@ enum ReplayRallyListBuilder {
                     thresholdSeconds: threshold.seconds
                 ),
                 serviceSummaryText: raw.item.serviceSummaryText,
-                criticalTags: raw.item.criticalTags
+                criticalTags: raw.item.criticalTags,
+                shotCount: alignedRalliesByScoreEventID[raw.item.id].flatMap { shotCountsByWindowID[$0.id] }
             )
         }
 

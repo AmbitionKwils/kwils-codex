@@ -112,6 +112,7 @@
 		D4B000000000000000000001 /* ReplayRallyList.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4B000000000000000000002 /* ReplayRallyList.swift */; };
 		D4B000000000000000000003 /* MediaReplayRallyFilterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4B000000000000000000004 /* MediaReplayRallyFilterTests.swift */; };
 		D4C047000000000000000001 /* ReplayRallyStatistics.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4C047000000000000000002 /* ReplayRallyStatistics.swift */; };
+		D4C050000000000000000001 /* ReplayRallyStatisticsSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4C050000000000000000002 /* ReplayRallyStatisticsSection.swift */; };
 		D4C047000000000000000003 /* ReplayRallyStatisticsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4C047000000000000000004 /* ReplayRallyStatisticsTests.swift */; };
 		E5C0DE000000000000000017 /* ProfileCareerData.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5C0DE000000000000000018 /* ProfileCareerData.swift */; };
 		E5C0DE000000000000000019 /* ProfileCareerDataTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5C0DE00000000000000001A /* ProfileCareerDataTests.swift */; };
@@ -260,6 +261,7 @@
 		D4B000000000000000000002 /* ReplayRallyList.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReplayRallyList.swift; sourceTree = "<group>"; };
 		D4B000000000000000000004 /* MediaReplayRallyFilterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaReplayRallyFilterTests.swift; sourceTree = "<group>"; };
 		D4C047000000000000000002 /* ReplayRallyStatistics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReplayRallyStatistics.swift; sourceTree = "<group>"; };
+		D4C050000000000000000002 /* ReplayRallyStatisticsSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReplayRallyStatisticsSection.swift; sourceTree = "<group>"; };
 		D4C047000000000000000004 /* ReplayRallyStatisticsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReplayRallyStatisticsTests.swift; sourceTree = "<group>"; };
 		E5C0DE000000000000000018 /* ProfileCareerData.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileCareerData.swift; sourceTree = "<group>"; };
 		E5C0DE00000000000000001A /* ProfileCareerDataTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileCareerDataTests.swift; sourceTree = "<group>"; };
@@ -539,6 +541,7 @@
 				510AC5594E6D308CF21835E0 /* MediaWorkbenchView.swift */,
 				D4B000000000000000000002 /* ReplayRallyList.swift */,
 				D4C047000000000000000002 /* ReplayRallyStatistics.swift */,
+				D4C050000000000000000002 /* ReplayRallyStatisticsSection.swift */,
 				D4A000000000000000000004 /* ReplayScoreTimeline.swift */,
 			);
 			path = Media;
@@ -778,6 +781,7 @@
 				D4B000000000000000000001 /* ReplayRallyList.swift in Sources */,
 				D4A000000000000000000003 /* ReplayScoreTimeline.swift in Sources */,
 				D4C047000000000000000001 /* ReplayRallyStatistics.swift in Sources */,
+				D4C050000000000000000001 /* ReplayRallyStatisticsSection.swift in Sources */,
 				8CD1615091B1CED952853A07 /* RuntimeEnvironment.swift in Sources */,
 				D4C000000000000000000001 /* MatchMomentumAnalyzer.swift in Sources */,
 				F522A1D81263C58FE7F1A97C /* SessionAnalysis.swift in Sources */,
