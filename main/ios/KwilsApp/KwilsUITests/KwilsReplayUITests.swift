@@ -758,6 +758,52 @@ final class KwilsReplayUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["4/4"].waitForExistence(timeout: 2))
     }
 
+    func testArenaLevelRecommendationWithMissingSamplesStaysUnknown() {
+        let app = openArenaLevelFilters(demo: "missing")
+        let status = app.staticTexts["kwils.arena.level.status"]
+        XCTAssertTrue(status.waitForExistence(timeout: 5))
+        XCTAssertTrue(status.label.contains("有效水平记录 4 / 5 场"))
+        XCTAssertFalse(app.buttons["kwils.arena.level.apply"].exists)
+    }
+
+    func testArenaLevelRecommendationCanBeAppliedExplicitly() {
+        let app = openArenaLevelFilters(demo: "ready")
+        let status = app.staticTexts["kwils.arena.level.status"]
+        XCTAssertTrue(status.waitForExistence(timeout: 5))
+        XCTAssertTrue(status.label.contains("推荐 4 级"))
+        XCTAssertFalse(app.staticTexts["kwils.arena.level.active"].exists)
+
+        let apply = app.buttons["kwils.arena.level.apply"]
+        XCTAssertTrue(apply.waitForExistence(timeout: 5))
+        if !apply.isHittable { app.swipeUp() }
+        apply.tap()
+        XCTAssertEqual(app.staticTexts["kwils.arena.level.active"].label, "当前按 4 级筛选球局")
+
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "Arena level recommendation applied"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+    }
+
+    private func openArenaLevelFilters(demo: String) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchEnvironment["KWILS_PREVIEW"] = "1"
+        app.launchEnvironment["KWILS_TAB"] = "arena"
+        app.launchEnvironment["KWILS_ARENA_LEVEL_DEMO"] = demo
+        app.launch()
+
+        let filters = app.buttons["kwils.arena.filters"]
+        XCTAssertTrue(filters.waitForExistence(timeout: 6))
+        filters.tap()
+        let assessment = app.buttons["kwils.arena.level.self"]
+        XCTAssertTrue(assessment.waitForExistence(timeout: 5))
+        assessment.tap()
+        let level = app.buttons["3 级"]
+        XCTAssertTrue(level.waitForExistence(timeout: 5))
+        level.tap()
+        return app
+    }
+
     func testArenaVenueAndEventImagesStayInsideTheirCards() {
         let app = XCUIApplication()
         app.launchEnvironment["KWILS_PREVIEW"] = "1"

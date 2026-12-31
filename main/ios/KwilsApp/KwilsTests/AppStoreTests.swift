@@ -1547,21 +1547,31 @@ final class AppStoreTests: XCTestCase {
             ]
         )
 
-        let matches = await repository.matches(ArenaMatchQuery(
-            latitude: 31.2300,
-            longitude: 121.4700,
-            radiusMeters: 5_000,
-            filters: MatchFilter(
-                distanceKilometers: 5,
-                skillBand: .advanced,
-                availableOnly: true,
-                maxPrice: 80
-            ),
-            text: "高级",
-            city: "测试城市"
-        ))
+        func query(level: Int? = nil) -> ArenaMatchQuery {
+            ArenaMatchQuery(
+                latitude: 31.2300,
+                longitude: 121.4700,
+                radiusMeters: 5_000,
+                filters: MatchFilter(
+                    distanceKilometers: 5,
+                    skillBand: .advanced,
+                    availableOnly: true,
+                    maxPrice: 80,
+                    level: level
+                ),
+                text: "高级",
+                city: "测试城市"
+            )
+        }
 
+        let matches = await repository.matches(query())
+        let matchesAtLowerBound = await repository.matches(query(level: 4))
+        let matchesAtUpperBound = await repository.matches(query(level: 5))
+        let matchesOutsideRange = await repository.matches(query(level: 6))
         XCTAssertEqual(matches.map(\.id), [availableMatch.id])
+        XCTAssertEqual(matchesAtLowerBound.map(\.id), [availableMatch.id])
+        XCTAssertEqual(matchesAtUpperBound.map(\.id), [availableMatch.id])
+        XCTAssertTrue(matchesOutsideRange.isEmpty)
     }
 
     func testArenaPreviewRepositoryConfirmsOnlyOneWinnerForTheLastSpot() async throws {
