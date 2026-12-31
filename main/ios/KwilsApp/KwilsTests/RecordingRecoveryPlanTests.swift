@@ -66,6 +66,32 @@ final class RecordingRecoveryPlanTests: XCTestCase {
         XCTAssertTrue(plan.userMessage.contains("不会删除任何文件"))
     }
 
+    func testRecoveryNoticeShowsCountsAndOffersKeepInSequenceOrder() {
+        let plan = RecordingRecoveryPlan.make(
+            segments: [segment(4, duration: 5), segment(1, duration: 10), segment(1, duration: 10),
+                       segment(3, duration: 0, isReadable: false)],
+            expectedDuration: 30
+        )
+        let notice = RecordingRecoveryNotice(sessionID: UUID(), createdAt: .now, plan: plan)
+
+        XCTAssertEqual(notice.keptSegmentIndices, [1, 0])
+        XCTAssertEqual(notice.reviewCount, 1)
+        XCTAssertEqual(notice.duplicateCount, 1)
+        XCTAssertEqual(notice.missingCount, 1)
+        XCTAssertEqual(notice.actions, [.keep, .discard])
+        XCTAssertTrue(notice.detail.contains("不完整"))
+    }
+
+    func testNoticeWithOnlyDamagedSegmentsOrEmptyManifestCannotKeep() {
+        for segments in [[], [segment(1, duration: 0, fileSize: 0, isReadable: false)]] {
+            let plan = RecordingRecoveryPlan.make(segments: segments, expectedDuration: 30)
+            let notice = RecordingRecoveryNotice(sessionID: UUID(), createdAt: .now, plan: plan)
+
+            XCTAssertEqual(notice.actions, [.discard])
+            XCTAssertTrue(notice.keptSegmentIndices.isEmpty)
+        }
+    }
+
     private func segment(
         _ sequence: Int,
         duration: TimeInterval,

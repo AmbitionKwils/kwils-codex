@@ -58,7 +58,8 @@ final class LocalMediaRepository {
         liveMarkers: [LiveMarker],
         audioStatus: CaptureAudioStatus = .withAudio,
         scoreline: String? = nil,
-        isRecovered: Bool = false
+        isRecovered: Bool = false,
+        isIncompleteRecovery: Bool = false
     ) async throws -> Recording {
         guard
             FileManager.default.fileExists(atPath: fileURL.path),
@@ -66,6 +67,11 @@ final class LocalMediaRepository {
             size.int64Value > 0
         else {
             throw RecordPersistenceError.fileMissing
+        }
+
+        if isRecovered, let existing = store.recordings.first(where: { $0.localURL == fileURL }) {
+            media.bridgeRecordings(store.recordings)
+            return existing
         }
 
         let markerDescriptions = liveMarkers.map { marker in
@@ -84,8 +90,10 @@ final class LocalMediaRepository {
             source: .camera,
             duration: TimeInterval(durationSeconds),
             courtName: courtName,
-            title: metadata.title,
-            tags: metadata.tags,
+            title: isIncompleteRecovery
+                ? "\(metadata.title ?? "Kwils 本地录像 \(nextRecordingNumber)") · 不完整"
+                : metadata.title,
+            tags: metadata.tags + (isIncompleteRecovery ? ["不完整"] : []),
             reviewNotes: metadata.reviewNotes,
             captureMode: .record,
             motionReport: motionReport,
@@ -343,23 +351,6 @@ enum RecordActionError: LocalizedError {
     }
 }
 
-struct CaptureSessionRecoverySummary: Equatable, Sendable {
-    let recoveredSessionCount: Int
-    let importedRecordingIDs: [Recording.ID]
-    let unmergeableSessionCount: Int
-    let emptyInterruptedSessionCount: Int
-    let latestImportedDurationSeconds: Int
-
-    var bannerMessage: String? {
-        CaptureStatusBannerBuilder.recoveryBannerMessage(
-            importedCount: importedRecordingIDs.count,
-            latestDurationSeconds: latestImportedDurationSeconds,
-            unmergeableCount: unmergeableSessionCount,
-            emptyCount: emptyInterruptedSessionCount
-        )
-    }
-}
-
 @MainActor
 final class CaptureCoordinator {
     let permissionService: CapturePermissionService
@@ -496,94 +487,77 @@ final class CaptureCoordinator {
         captureEngine.retryPreparation()
     }
 
-    func recoverInterruptedSessions() async throws -> [RecordingSessionManifest] {
-        try await sessionManager.recoverInterruptedSessions()
-    }
-
-    func recoverInterruptedSessionsAndImport() async throws -> (summary: CaptureSessionRecoverySummary, latestRecording: Recording?) {
-        let newlyRecovered = try await sessionManager.recoverInterruptedSessions()
-        let pendingSessions = (try? await sessionManager.pendingPlaybackRecoverySessions()) ?? []
-        let emptyCount = newlyRecovered.filter { $0.localState != .available }.count
-
-        var importedIDs: [Recording.ID] = []
-        var latestRecording: Recording?
-        var latestDurationSeconds = 0
-        var unmergeableCount = 0
-
-        for session in pendingSessions {
-            let primarySegments = session.segments
-                .filter { $0.cameraId == session.primaryCameraId && $0.status == .complete }
-                .sorted { $0.sequence < $1.sequence }
-            let completedSegments = primarySegments.isEmpty
-                ? session.segments.filter { $0.status == .complete }.sorted { $0.sequence < $1.sequence }
-                : primarySegments
-            let segmentURLs = completedSegments.map(\.fileURL)
-            guard !segmentURLs.isEmpty else { continue }
-
-            let exportDestination = await sessionManager.exportURL(for: session.id)
-            guard let mergedURL = await CameraRecorder.mergeSegments(segmentURLs, outputURL: exportDestination) else {
-                unmergeableCount += 1
-                continue
-            }
-
-            let validation = await RecordingSessionManager.defaultSegmentValidator(for: mergedURL)
-            guard validation.isPlayable else {
-                if mergedURL == exportDestination {
-                    try? FileManager.default.removeItem(at: mergedURL)
-                }
-                unmergeableCount += 1
-                continue
-            }
-
-            let resolvedDuration = max(session.duration, validation.duration)
-            let durationSeconds = max(1, Int(resolvedDuration.rounded()))
-            let analysis = await sessionManager.loadAnalysis(sessionID: session.id)
-            let audioStatus: CaptureAudioStatus = session.isSilentRecording
-                ? .silent(session.audioDegradationReason ?? .deviceUnavailable)
-                : .withAudio
-            let liveMarkers = session.highlights.map { LiveMarker(second: $0, kind: "精彩标记", icon: "sparkles") }
-
-            guard let repository else {
-                _ = try? await sessionManager.markRecoveredPlayback(
-                    sessionID: session.id,
-                    playbackURL: mergedURL,
-                    duration: resolvedDuration
-                )
-                continue
-            }
-
+    func loadRecordingRecoveryNotices() async throws -> [RecordingRecoveryNotice] {
+        _ = try await sessionManager.recoverInterruptedSessions()
+        let pending = try await sessionManager.pendingInterruptedSessions()
+        var notices: [RecordingRecoveryNotice] = []
+        for session in pending {
             do {
-                let saved = try await repository.saveRecording(
-                    fileURL: mergedURL,
-                    durationSeconds: durationSeconds,
-                    courtName: session.courtId == nil ? "Kwils Record" : "Arena Court",
-                    motionReport: nil,
-                    liveMarkers: liveMarkers,
-                    audioStatus: audioStatus,
-                    scoreline: analysis?.summary.scoreline,
-                    isRecovered: true
-                )
-                _ = try await sessionManager.markRecoveredPlayback(
-                    sessionID: session.id,
-                    playbackURL: mergedURL,
-                    duration: resolvedDuration
-                )
-                importedIDs.append(saved.id)
-                latestRecording = saved
-                latestDurationSeconds = durationSeconds
-            } catch {
-                unmergeableCount += 1
+                let candidate = try await sessionManager.recoveryCandidate(for: session.id)
+                notices.append(candidate.notice)
+            } catch RecordingSessionManager.SessionError.recoveryUnavailable {
+                continue
             }
         }
+        return notices
+    }
 
-        let summary = CaptureSessionRecoverySummary(
-            recoveredSessionCount: max(newlyRecovered.count, importedIDs.count + unmergeableCount + emptyCount),
-            importedRecordingIDs: importedIDs,
-            unmergeableSessionCount: unmergeableCount,
-            emptyInterruptedSessionCount: emptyCount,
-            latestImportedDurationSeconds: latestDurationSeconds
+    func keepRecoveredRecording(_ confirmedNotice: RecordingRecoveryNotice) async throws -> Recording {
+        guard let repository else { throw RecordPersistenceError.recordMissing }
+        let candidate = try await sessionManager.recoveryCandidate(for: confirmedNotice.id)
+        guard candidate.notice == confirmedNotice, candidate.notice.canKeep else {
+            throw RecordingSessionManager.SessionError.recoveryUnavailable
+        }
+        let session = candidate.manifest
+        let exportURL = await sessionManager.recoveryExportURL(for: session.id)
+        let temporaryURL = exportURL.deletingLastPathComponent()
+            .appendingPathComponent("recovery-\(UUID()).mov")
+        defer { try? FileManager.default.removeItem(at: temporaryURL) }
+
+        let playbackURL: URL
+        if FileManager.default.fileExists(atPath: exportURL.path) {
+            // Resume a previously confirmed save if the export was already published.
+            playbackURL = exportURL
+        } else {
+            // mergeSegments can fall back to a source URL. Only publish a separate export.
+            guard
+                let merged = await CameraRecorder.mergeSegments(candidate.segmentURLs, outputURL: temporaryURL),
+                merged == temporaryURL,
+                candidate.segmentURLs.allSatisfy({ FileManager.default.fileExists(atPath: $0.path) })
+            else { throw RecordPersistenceError.fileMissing }
+            playbackURL = temporaryURL
+        }
+
+        let validation = await RecordingSessionManager.defaultSegmentValidator(for: playbackURL)
+        guard validation.isPlayable, abs(validation.duration - candidate.expectedPlaybackDuration) <= 1 else {
+            throw RecordPersistenceError.fileMissing
+        }
+        if playbackURL == temporaryURL {
+            try FileManager.default.moveItem(at: temporaryURL, to: exportURL)
+        }
+        let analysis = await sessionManager.loadAnalysis(sessionID: session.id)
+        let durationSeconds = max(1, Int(validation.duration.rounded()))
+        let recording = try await repository.saveRecording(
+            fileURL: exportURL,
+            durationSeconds: durationSeconds,
+            courtName: session.courtId == nil ? "Kwils Record" : "Arena Court",
+            motionReport: nil,
+            liveMarkers: session.highlights
+                .filter { $0 >= 0 && Double($0) < validation.duration }
+                .map { LiveMarker(second: $0, kind: "精彩标记", icon: "sparkles") },
+            audioStatus: session.isSilentRecording
+                ? .silent(session.audioDegradationReason ?? .deviceUnavailable)
+                : .withAudio,
+            scoreline: analysis?.summary.scoreline,
+            isRecovered: true,
+            isIncompleteRecovery: candidate.notice.previewStatus == .incomplete
         )
-        return (summary, latestRecording)
+        _ = try await sessionManager.markRecoveredPlayback(
+            sessionID: session.id,
+            playbackURL: exportURL,
+            duration: validation.duration
+        )
+        return recording
     }
 
     func segmentFinished(at url: URL, succeeded: Bool, duration: TimeInterval) async {
@@ -768,6 +742,14 @@ final class RecordViewModel: ObservableObject {
     @Published private(set) var previewOverlayOrientation: PerceptionImageOrientation = .up
     @Published private(set) var latestRecording: Recording?
     @Published private(set) var bannerMessage: String?
+    @Published private(set) var recoveryNotices: [RecordingRecoveryNotice] = []
+    @Published private(set) var isHandlingRecovery = false
+    @Published private(set) var recoveryActionError: String?
+    @Published private(set) var isScanningRecovery = false
+
+    var canReviewRecordingRecovery: Bool {
+        !state.isActiveCapture && !awaitingSave && state != .preparing && state != .requestingPermission
+    }
     @Published private(set) var perceptionOverlay = PerceptionOverlayState.empty
     @Published private(set) var inferenceMetrics = FrameInferenceMetrics.zero
     @Published private(set) var aiStatusSummary = "AI 关闭"
@@ -999,19 +981,57 @@ final class RecordViewModel: ObservableObject {
         }
         transition(to: .preparing)
         refreshDerivedSummaries()
+        refreshRecordingRecovery()
         Task { @MainActor [weak self] in
             guard let self else { return }
-            if let recovery = try? await self.coordinator.recoverInterruptedSessionsAndImport() {
-                if let recoveredRecording = recovery.latestRecording {
-                    self.latestRecording = recoveredRecording
-                }
-                if let recoveryBanner = recovery.summary.bannerMessage {
-                    self.presentBanner(recoveryBanner, autoDismiss: false)
-                }
-            }
             self.coordinator.prepareCapture()
             if self.captureContext?.source == .arena {
                 self.presentBanner("已接收 Arena CaptureContext；开始时将验证短期访问权限。")
+            }
+        }
+    }
+
+    func refreshRecordingRecovery() {
+        guard configured, !isScanningRecovery, !isHandlingRecovery else { return }
+        isScanningRecovery = true
+        Task { [weak self] in
+            guard let self else { return }
+            defer { self.isScanningRecovery = false }
+            do {
+                self.recoveryNotices = try await self.coordinator.loadRecordingRecoveryNotices()
+            } catch {
+                self.presentBanner("暂时无法检查中断录像。返回录像页后可重试。", autoDismiss: false)
+            }
+        }
+    }
+
+    func handleRecordingRecovery(_ notice: RecordingRecoveryNotice, action: RecordingRecoveryNotice.Action) {
+        guard
+            canReviewRecordingRecovery, !isHandlingRecovery, !isScanningRecovery,
+            recoveryNotices.contains(notice), notice.actions.contains(action)
+        else { return }
+        isHandlingRecovery = true
+        recoveryActionError = nil
+        Task { [self] in
+            defer {
+                isHandlingRecovery = false
+                refreshRecordingRecovery()
+            }
+            do {
+                switch action {
+                case .keep:
+                    latestRecording = try await coordinator.keepRecoveredRecording(notice)
+                    let message = notice.previewStatus == .incomplete
+                        ? "已保存可用分段为不完整录像。"
+                        : "已保存通过检查的录像分段。"
+                    presentBanner(message, autoDismiss: false)
+                case .discard:
+                    try await coordinator.sessionManager.discardRecovery(sessionID: notice.id)
+                    presentBanner("已关闭这条恢复提示，原文件仍保留在本机。")
+                }
+                recoveryNotices.removeAll { $0.id == notice.id }
+            } catch {
+                recoveryActionError = "处理未完成。请查看最新的分段状态后重试。"
             }
         }
     }
@@ -1036,7 +1056,7 @@ final class RecordViewModel: ObservableObject {
     }
 
     func requestExit(or dismiss: () -> Void) {
-        if state.isActiveCapture || awaitingSave {
+        if state.isActiveCapture || awaitingSave || isHandlingRecovery {
             presentBanner("请先结束当前录像，等待本地保存完成后再离开。")
             return
         }
@@ -1048,6 +1068,7 @@ final class RecordViewModel: ObservableObject {
             guard let self else { return }
             self.scoreViewModel.abandonRecordingSession()
             await self.coordinator.abandonActiveSession()
+            self.refreshRecordingRecovery()
             self.recoveryMachine.resetForNewSession()
             self.activeAutoStopReason = nil
             self.autoStopTriggeredInSession = false
@@ -1064,6 +1085,7 @@ final class RecordViewModel: ObservableObject {
     }
 
     func primaryAction() {
+        guard !isHandlingRecovery else { return }
         switch state {
         case .ready, .saved:
             bannerMessage = nil
@@ -1770,6 +1792,8 @@ final class RecordViewModel: ObservableObject {
             autoStopTriggeredInSession = false
             activeAutoStopReason = nil
             recoveryMachine.handleAutoStopSaveFailed()
+            await coordinator.abandonActiveSession()
+            refreshRecordingRecovery()
             fail(error.localizedDescription)
         }
     }
@@ -1946,6 +1970,7 @@ final class RecordViewModel: ObservableObject {
             )
             executeRecoveryDecision(decision, preserveExistingBanner: false)
         case .enteredForeground:
+            refreshRecordingRecovery()
             refreshFreeSpaceSummary(isRecording: false)
             let currentThermal = thermalStateProvider()
             thermalState = currentThermal
@@ -2031,6 +2056,8 @@ final class RecordViewModel: ObservableObject {
                 self.awaitingSave = false
                 self.autoStopTriggeredInSession = false
                 self.recoveryMachine.handleAutoStopSaveFailed()
+                await self.coordinator.abandonActiveSession()
+                self.refreshRecordingRecovery()
                 self.transition(to: .failed(.unknown(error.localizedDescription)))
             }
         }
@@ -2052,6 +2079,8 @@ final class RecordViewModel: ObservableObject {
             case .wait:
                 try await Task.sleep(nanoseconds: 100_000_000)
             case .fail:
+                await coordinator.abandonActiveSession()
+                refreshRecordingRecovery()
                 awaitingSave = false
                 transition(to: .failed(error))
                 return
@@ -2220,6 +2249,7 @@ struct RecordView: View {
 
     @State private var playbackRecording: Recording?
     @State private var showSettings = false
+    @State private var showRecordingRecovery = false
 
     init(
         onExit: @escaping () -> Void,
@@ -2260,8 +2290,12 @@ struct RecordView: View {
                     onSave: viewModel.saveCourtCalibration
                 )
             }
+            .sheet(isPresented: $showRecordingRecovery) {
+                RecordingRecoverySheet(viewModel: viewModel)
+            }
             .onAppear {
                 viewModel.configureIfNeeded(store: store, media: media)
+                viewModel.refreshRecordingRecovery()
             }
             .onDisappear {
                 viewModel.shutdown()
@@ -2292,7 +2326,8 @@ struct RecordView: View {
                 onExit: { viewModel.requestExit(or: onExit) },
                 onSettings: { showSettings = true },
                 onPlayback: openLatestPlayback,
-                onOpenReplay: openSavedReplay
+                onOpenReplay: openSavedReplay,
+                onReviewRecovery: { showRecordingRecovery = true }
             )
             RecordFailureOverlay(viewModel: viewModel)
             if let captureContext, captureContext.source == .arena {
@@ -2410,6 +2445,7 @@ private struct RecordMainLayout: View {
     let onSettings: () -> Void
     let onPlayback: () -> Void
     let onOpenReplay: () -> Void
+    let onReviewRecovery: () -> Void
 
     var body: some View {
         VStack(spacing: 0) {
@@ -2437,6 +2473,19 @@ private struct RecordMainLayout: View {
             if let bannerMessage = viewModel.bannerMessage {
                 RecordBanner(message: bannerMessage)
                     .padding(.top, 12)
+            }
+            if viewModel.canReviewRecordingRecovery, !viewModel.recoveryNotices.isEmpty {
+                Button(action: onReviewRecovery) {
+                    Label("待处理的中断录像（\(viewModel.recoveryNotices.count)）", systemImage: "exclamationmark.circle")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        .background(Color.black.opacity(0.54), in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("kwils.capture.recovery")
+                .padding(.top, 12)
             }
             if viewModel.shouldShowPreCaptureChecklist {
                 RecordPreCaptureChecklistView(

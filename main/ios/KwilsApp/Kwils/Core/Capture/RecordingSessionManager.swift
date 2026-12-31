@@ -79,6 +79,7 @@ struct RecordingSessionManifest: Identifiable, Codable, Equatable, Sendable {
     var audioMode: CaptureAudioMode? = nil
     var audioDegradationReason: CaptureAudioDegradationReason? = nil
     var videoProfile: CaptureVideoProfileMetadata? = nil
+    var recoveryDiscarded: Bool? = nil
 
     var effectiveAudioMode: CaptureAudioMode {
         audioMode ?? .withAudio
@@ -89,12 +90,20 @@ struct RecordingSessionManifest: Identifiable, Codable, Equatable, Sendable {
     }
 }
 
+struct RecordingRecoveryCandidate: Sendable {
+    let manifest: RecordingSessionManifest
+    let notice: RecordingRecoveryNotice
+    let segmentURLs: [URL]
+    let expectedPlaybackDuration: TimeInterval
+}
+
 actor RecordingSessionManager {
     enum SessionError: Error {
         case noActiveSession
         case activeSessionExists
         case missingSegment(URL)
         case invalidPlaybackFile(URL)
+        case recoveryUnavailable
     }
 
     private let fileManager: FileManager
@@ -127,7 +136,9 @@ actor RecordingSessionManager {
         var recovered: [RecordingSessionManifest] = []
         for directory in directories {
             let manifestURL = directory.appendingPathComponent("manifest.json")
-            guard var manifest = try? readManifest(at: manifestURL) else { continue }
+            guard let original = try? readManifest(at: manifestURL) else { continue }
+            guard original.id != activeSession?.id else { continue }
+            var manifest = original
             guard
                 manifest.status == .preparing
                 || manifest.status == .recording
@@ -166,9 +177,6 @@ actor RecordingSessionManager {
                         segment.status = .failed
                         segment.fileSize = 0
                         segment.checksum = nil
-                        if exists {
-                            try? fileManager.removeItem(at: segment.fileURL)
-                        }
                     }
                 case .failed:
                     break
@@ -184,32 +192,80 @@ actor RecordingSessionManager {
             manifest.status = .interrupted
             manifest.endedAt = manifest.endedAt ?? now()
             manifest.localState = manifest.segments.contains(where: { $0.status == .complete }) ? .available : .failed
+            guard try readManifest(at: manifestURL) == original else { continue }
             try writeManifest(manifest)
             recovered.append(manifest)
         }
         return recovered.sorted { $0.createdAt < $1.createdAt }
     }
 
-    func pendingPlaybackRecoverySessions() throws -> [RecordingSessionManifest] {
+    func pendingInterruptedSessions() throws -> [RecordingSessionManifest] {
         try fileManager.createDirectory(at: rootURL, withIntermediateDirectories: true)
         let directories = try fileManager.contentsOfDirectory(
             at: rootURL,
             includingPropertiesForKeys: [.isDirectoryKey],
             options: [.skipsHiddenFiles]
         )
-        var pending: [RecordingSessionManifest] = []
-        for directory in directories {
-            let manifestURL = directory.appendingPathComponent("manifest.json")
-            guard let manifest = try? readManifest(at: manifestURL) else { continue }
-            guard
-                manifest.status == .interrupted,
-                manifest.localState == .available,
-                manifest.playbackURL == nil,
-                manifest.segments.contains(where: { $0.status == .complete && fileManager.fileExists(atPath: $0.fileURL.path) })
-            else { continue }
-            pending.append(manifest)
+        return directories.compactMap { directory in
+            let url = directory.appendingPathComponent("manifest.json")
+            guard let manifest = try? readManifest(at: url), isPendingRecovery(manifest) else { return nil }
+            return manifest
+        }.sorted { $0.createdAt > $1.createdAt }
+    }
+
+    func recoveryCandidate(for sessionID: UUID) async throws -> RecordingRecoveryCandidate {
+        let manifest = try loadManifest(sessionID: sessionID)
+        guard isPendingRecovery(manifest) else { throw SessionError.recoveryUnavailable }
+
+        // Sequence numbers are scoped to a camera. Never stitch different angles as consecutive segments.
+        let primary = manifest.segments.filter { $0.cameraId == manifest.primaryCameraId }
+        let cameraID = primary.isEmpty ? manifest.segments.first?.cameraId : manifest.primaryCameraId
+        let segments = manifest.segments.filter { $0.cameraId == cameraID }
+        var inputs: [RecordingSegmentIntegrityInput] = []
+        for segment in segments {
+            let size = (try? fileManager.attributesOfItem(atPath: segment.fileURL.path)[.size] as? NSNumber)?.int64Value ?? 0
+            let validation = size > 0 ? await segmentValidator(segment.fileURL) : .unplayable
+            inputs.append(RecordingSegmentIntegrityInput(
+                sequence: segment.sequence,
+                duration: validation.duration,
+                fileSize: size,
+                isReadable: validation.isPlayable
+            ))
         }
-        return pending.sorted { $0.createdAt < $1.createdAt }
+        guard isPendingRecovery(try loadManifest(sessionID: sessionID)) else {
+            throw SessionError.recoveryUnavailable
+        }
+        let plan = RecordingRecoveryPlan.make(
+            segments: inputs,
+            expectedDuration: manifest.duration > 0 ? manifest.duration : .nan
+        )
+        let notice = RecordingRecoveryNotice(sessionID: sessionID, createdAt: manifest.createdAt, plan: plan)
+        let urls = notice.keptSegmentIndices.map { segments[$0].fileURL }
+        let duration = notice.keptSegmentIndices.reduce(0.0) { $0 + inputs[$1].duration }
+        return RecordingRecoveryCandidate(
+            manifest: manifest,
+            notice: notice,
+            segmentURLs: urls,
+            expectedPlaybackDuration: duration
+        )
+    }
+
+    func discardRecovery(sessionID: UUID) throws {
+        var manifest = try loadManifest(sessionID: sessionID)
+        guard isPendingRecovery(manifest) else { throw SessionError.recoveryUnavailable }
+        manifest.recoveryDiscarded = true
+        try writeManifest(manifest)
+    }
+
+    func recoveryExportURL(for sessionID: UUID) -> URL {
+        exportURL(for: sessionID).deletingLastPathComponent().appendingPathComponent("recovered-primary.mov")
+    }
+
+    private func isPendingRecovery(_ manifest: RecordingSessionManifest) -> Bool {
+        manifest.id != activeSession?.id
+            && manifest.status == .interrupted
+            && manifest.playbackURL == nil
+            && manifest.recoveryDiscarded != true
     }
 
     func createSession(
@@ -337,9 +393,12 @@ actor RecordingSessionManager {
             throw SessionError.invalidPlaybackFile(playbackURL)
         }
         var manifest = try loadManifest(sessionID: sessionID)
+        guard isPendingRecovery(manifest) || manifest.playbackURL == playbackURL else {
+            throw SessionError.recoveryUnavailable
+        }
         manifest.status = .interrupted
         manifest.endedAt = manifest.endedAt ?? now()
-        manifest.duration = max(manifest.duration, max(0, duration))
+        manifest.duration = max(0, duration)
         manifest.localState = .available
         manifest.playbackURL = playbackURL
         try writeManifest(manifest)
