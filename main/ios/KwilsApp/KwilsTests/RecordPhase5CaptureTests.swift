@@ -1,4 +1,5 @@
 import AVFoundation
+import Combine
 import CoreMedia
 import XCTest
 @testable import Kwils
@@ -324,6 +325,17 @@ final class RecordPhase5CaptureTests: XCTestCase {
         XCTAssertTrue(audioTracks.isEmpty)
     }
 
+    // stopRecording enters .finalizing synchronously. @Published replays the current
+    // state even if export already ended. The recorder sets .ready and delivers the
+    // URL in the same MainActor turn, before this test can resume on MainActor.
+    private func waitForSimulatedStop(_ recorder: CameraRecorder) async {
+        for await state in recorder.$state.first(where: { $0 != .finalizing }).values {
+            XCTAssertEqual(state, .ready)
+            return
+        }
+        XCTFail("Recorder state stream ended during finalization")
+    }
+
     func testCaptureCoordinatorPersistsSilentSessionAndLabelsSavedClip() async throws {
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent("kwils-record-coordinator-silent-\(UUID().uuidString)", isDirectory: true)
@@ -353,18 +365,18 @@ final class RecordPhase5CaptureTests: XCTestCase {
         )
         coordinator.configure(store: store, media: media)
 
-        let segmentCompleted = expectation(description: "silent coordinator segment completed")
-        let finished = expectation(description: "silent coordinator recording finished")
-        var mergedURL: URL?
+        var segmentUpdate: Task<Void, Never>?
         recorder.onSegmentFinished = { url, succeeded, duration in
-            Task {
+            XCTAssertNil(segmentUpdate)
+            XCTAssertTrue(succeeded)
+            segmentUpdate = Task {
                 await coordinator.segmentFinished(at: url, succeeded: succeeded, duration: duration)
-                segmentCompleted.fulfill()
             }
         }
+        var mergedURL: URL?
         recorder.onRecordingFinished = { url in
+            XCTAssertNil(mergedURL)
             mergedURL = url
-            finished.fulfill()
         }
 
         let startResult = try await coordinator.startRecording()
@@ -375,7 +387,9 @@ final class RecordPhase5CaptureTests: XCTestCase {
         XCTAssertEqual(startResult.session.videoProfile?.actualFPS, 60)
 
         try await coordinator.stopRecording()
-        await fulfillment(of: [segmentCompleted, finished], timeout: 12)
+        await waitForSimulatedStop(recorder)
+        let update = try XCTUnwrap(segmentUpdate)
+        await update.value
 
         let finalURL = try XCTUnwrap(mergedURL)
         let saveResult = try await coordinator.saveFinishedRecording(
@@ -700,14 +714,19 @@ final class RecordPhase5CaptureTests: XCTestCase {
 
         // Produce a genuine playable .mov using simulated recorder to simulate a flushed fragmented segment.
         let producerRecorder = CameraRecorder(mode: .simulatedUITest)
-        let produced = expectation(description: "produced sample mov")
+        var producedURL: URL?
         let sourceSegment = root.appendingPathComponent("producer-segment.mov")
         let sourceExport = root.appendingPathComponent("producer-export.mov")
-        producerRecorder.onRecordingFinished = { _ in produced.fulfill() }
+        producerRecorder.onRecordingFinished = { url in
+            XCTAssertNil(producedURL)
+            producedURL = url
+        }
         producerRecorder.prepare()
         producerRecorder.startRecording(to: sourceSegment, exportURL: sourceExport)
         producerRecorder.stopRecording()
-        await fulfillment(of: [produced], timeout: 12)
+        await waitForSimulatedStop(producerRecorder)
+        let exportedURL = try XCTUnwrap(producedURL)
+        XCTAssertEqual(exportedURL, sourceExport)
 
         // Simulate a mid-recording crash: manifest still `.recording` and segment still `.writing`,
         // plus a live score checkpoint in analysis.json.
@@ -719,7 +738,7 @@ final class RecordPhase5CaptureTests: XCTestCase {
             audioDegradationReason: .permissionDenied
         )
         let writingSegmentURL = try await crashedManager.reserveNextSegment(cameraId: "camera-1")
-        try FileManager.default.copyItem(at: sourceExport, to: writingSegmentURL)
+        try FileManager.default.copyItem(at: exportedURL, to: writingSegmentURL)
         let checkpoint = RecordScoreSessionEventMerger.makeLiveCheckpoint(
             sessionID: crashedSession.id,
             elapsed: SessionTimelineTimestamp(seconds: 42),
