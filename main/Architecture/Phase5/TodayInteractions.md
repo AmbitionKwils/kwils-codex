@@ -36,9 +36,9 @@
 | 最近一场 | T40 | 封面 / 进入回放 | 打开资产 | `openRecording` | UI | REAL |
 | 最近一场 | T41 | 回放库 | 切到 Replay | `select(.replay)` | — | REAL |
 | 最近一场 | T42 | 开始第一次录制 | `open(.record)` | AppShell | — | REAL |
-| 快捷动作 | T50 | AI 精彩 / 本地回放 | 都进入回放库 | `select(.replay)` | — | REAL（两个入口目的地相同） |
+| 快捷动作 | T50 | AI 精彩 / 本地回放 | 有真实录像时进入回放库；没有录像时 AI 精彩明确提示先完成第一场真实录像，本地回放进入回放库的真实空状态 | `ReferenceHomeView.openAIHighlights` / `select(.replay)` | `TodayReadinessTests`（无录像状态）；Media Workbench 空状态 | REAL（无录像不再把 AI 入口送进无上下文的泛回放路径） |
 | 快捷动作 | T51 | 快速分享 | 有录像时打开最近录像，否则提示 | ReferenceHomeView | — | REAL |
-| 快捷动作 | T52 | 录制帮助 | 只弹一条提示 | — | — | PARTIAL（占位） |
+| 快捷动作 | T52 | 录制帮助 | 独立帮助页尚未接通，入口展示「独立帮助页即将开放」，点击说明当前应从录像页查看权限与机位状态 | `ReferenceHomeView` notice | `TodayReadinessTests`（诚实空状态文案） | PARTIAL（诚实说明，待 Record 提供独立帮助承载） |
 | 设备 | T60 | 设备摘要 / Device Detail | 显示机位与健康检查 | `TodayAggregator` | `TodayReadinessTests` | REAL；外部机位发现未在真机验证 |
 | 入口 | T70 | 默认 Tab、Splash、底栏「今日」 | — | AppShell | UI | REAL |
 | 入口 | T71 | `kwils://post|venue|match|session/{UUID}` | 打开对应页面 | `AppRoute(url:)` | `testTypedDeepLinksRoundTripForSharedResourceRoutes` | REAL；从 SpringBoard 外部唤起未做 UI 测试 |
