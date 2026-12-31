@@ -6,6 +6,7 @@ import math
 from collections import deque
 from dataclasses import dataclass
 from typing import Iterable
+from uuid import UUID, uuid5
 
 from .metrics import BETA_BADGE
 from .trajectory_postprocess import DEFAULT_CONFIG, TrajectoryPoint
@@ -18,6 +19,18 @@ class HitCandidate:
     confidence: float | None
     reason: str
     badge: str = BETA_BADGE
+
+    def replay_event(self, session_id: UUID) -> dict:
+        """Export a detection from a single track aligned to master session zero."""
+        return {
+            "sessionId": str(session_id),
+            "eventId": str(uuid5(session_id, f"trajectory-hit:{self.frame}")),
+            "timestamp": {"microseconds": math.floor(self.timestamp_sec * 1_000_000)},
+            "type": "shuttle_detected",
+            "source": "shuttle_provider",
+            "confidence": self.confidence,
+            "metadata": {"hit_candidate": "trajectory_v1", "reason": self.reason},
+        }
 
 
 def detect_hits_from_trajectory(

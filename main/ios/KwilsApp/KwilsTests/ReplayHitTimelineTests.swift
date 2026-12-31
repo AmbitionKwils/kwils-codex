@@ -2,6 +2,42 @@ import XCTest
 @testable import Kwils
 
 final class ReplayHitTimelineTests: XCTestCase {
+    func testSyntheticM3ExportDecodesOnceForItsOwnSessionOnly() throws {
+        // HitCandidate.replay_event, frame 31 at 30 fps.
+        let payload = """
+        {
+            "sessionId": "00000000-0000-0000-0000-000000000001",
+            "eventId": "c86e2e1c-870e-5d84-8f2f-2506cc234379",
+            "timestamp": {"microseconds": 1033333},
+            "type": "shuttle_detected", "source": "shuttle_provider", "confidence": 0.9,
+            "metadata": {"hit_candidate": "trajectory_v1", "reason": "direction_change"}
+        }
+        """
+        let hit = try JSONDecoder().decode(SessionEvent.self, from: Data(payload.utf8))
+        let observation = SessionEvent(
+            sessionId: hit.sessionId, timestamp: hit.timestamp, type: .shuttleDetected, source: .shuttleProvider
+        )
+        let events = [observation, hit, hit]
+        XCTAssertTrue(ReplayHitTimelineBuilder.candidates(sessionID: UUID(), events: events).isEmpty)
+        let candidates = ReplayHitTimelineBuilder.candidates(sessionID: hit.sessionId, events: events)
+        let items = ReplayHitTimelineBuilder.build(from: candidates, playbackDuration: 2)
+        XCTAssertEqual(items.map(\.id), [hit.id])
+        XCTAssertEqual(items.first?.timeLabel, "00:01.033")
+        XCTAssertEqual(items.first?.timestamp, hit.timestamp)
+    }
+
+    func testTapSelectsClosestCandidateAndIgnoresEmptySpace() {
+        let items = ReplayHitTimelineBuilder.build(
+            from: [candidate(at: 1), candidate(at: 1.125)], playbackDuration: 5
+        )
+        XCTAssertEqual(
+            ReplayHitTimelineBuilder.nearest(in: items, at: 1.1, tolerance: 0.2)?.playbackSeekSeconds,
+            1.125
+        )
+        XCTAssertNil(ReplayHitTimelineBuilder.nearest(in: items, at: 3, tolerance: 0.2))
+        XCTAssertNil(ReplayHitTimelineBuilder.nearest(in: [], at: 0, tolerance: 1))
+    }
+
     func testProjectsCandidatesChronologicallyWithStableTiesAndProvenance() {
         let later = candidate(at: 4, confidence: 0.8)
         let first = candidate(at: 1.25, confidence: 0.35)
