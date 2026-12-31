@@ -47,6 +47,7 @@ Note: `KwilsTests` and `KwilsUITests` have no `DEVELOPMENT_TEAM` (project.yml se
 | Camera switch while recording | device selector | `selectSlot` | Refused with banner. | CODE |
 | Snapshot | `kwils.capture.snapshot` | `captureSnapshot` | JPEG to app support. | simulated UT |
 | AI drawer | `kwils.capture.ai.*` | `PerceptionCoordinator` (feature-flag gated) | AI off/unavailable states are explicit; shuttle model absent → "暂不可用". | UI test (simulated) |
+| Replay rally statistics (M4) | Pure analysis API | `ReplayRallyStatistics` → `BWFScoreTimelineProjector` | Uses completed session-event windows for durations and explicit per-rally counts for shot metrics. Missing counts remain unknown and are excluded from the shot average. Reports the longest rally by duration and by shot count separately. AI candidate boundaries retain their existing validation status. | CODE + UT (`ReplayRallyStatisticsTests`); playback UI and a shot-count provider are pending |
 
 ## 4. Vision isolation (Phase 3 AI pipeline rule)
 
