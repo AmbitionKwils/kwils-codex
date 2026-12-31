@@ -573,7 +573,7 @@ final class MediaReplayRallyFilterTests: XCTestCase {
         let statistics = ReplayRallyStatistics.summarize(
             sessionID: sessionID,
             events: events,
-            shotCountsByRallyID: [firstStart.id: 12, p2.id: 99]
+            shotCountsByRallyID: [firstStart.id: 12, p2.eventId: 99]
         )
         let list = ReplayRallyListBuilder.build(
             from: ReplayScoreTimelineBuilder.build(from: events),
@@ -587,11 +587,11 @@ final class MediaReplayRallyFilterTests: XCTestCase {
 
         // Durations are [15, 8, 20] -> sorted [8, 15, 20] -> median = 15s -> p1 (15s) and p3 (20s) are long!
         XCTAssertEqual(list.longRallyThreshold.seconds, 15, accuracy: 0.001)
-        XCTAssertEqual(list.longRallyThreshold.basis, .matchMedian(sampleCount: 3))
+        XCTAssertEqual(list.longRallyThreshold.basis, ReplayLongRallyThresholdBasis.matchMedian(sampleCount: 3))
 
         let item1 = list.rallies[0]
         XCTAssertEqual(item1.id, p1.eventId)
-        XCTAssertEqual(item1.durationSource, .rallyWindow)
+        XCTAssertEqual(item1.durationSource, ReplayRallyDurationSource.rallyWindow)
         XCTAssertEqual(try XCTUnwrap(item1.durationSeconds), 15, accuracy: 0.001)
         XCTAssertEqual(item1.playbackSeekSeconds, 4, accuracy: 0.001)
         XCTAssertTrue(item1.isLongRally)
@@ -599,7 +599,7 @@ final class MediaReplayRallyFilterTests: XCTestCase {
 
         let item2 = list.rallies[1]
         XCTAssertEqual(item2.id, p2.eventId)
-        XCTAssertEqual(item2.durationSource, .rallyWindow)
+        XCTAssertEqual(item2.durationSource, ReplayRallyDurationSource.rallyWindow)
         XCTAssertEqual(try XCTUnwrap(item2.durationSeconds), 8, accuracy: 0.001)
         XCTAssertEqual(item2.playbackSeekSeconds, 28, accuracy: 0.001)
         XCTAssertFalse(item2.isLongRally)
@@ -608,13 +608,14 @@ final class MediaReplayRallyFilterTests: XCTestCase {
 
         let item3 = list.rallies[2]
         XCTAssertEqual(item3.id, p3.eventId)
-        XCTAssertEqual(item3.durationSource, .scoreInterval)
+        XCTAssertEqual(item3.durationSource, ReplayRallyDurationSource.scoreInterval)
         XCTAssertEqual(try XCTUnwrap(item3.durationSeconds), 20, accuracy: 0.001)
         XCTAssertEqual(item3.playbackSeekSeconds, 38, accuracy: 0.001)
         XCTAssertTrue(item3.isLongRally)
         XCTAssertNil(item3.shotCount)
 
-        XCTAssertEqual(list.filteredRallies(filter: .longRallies).map(\.id), [p1.eventId, p3.eventId])
+        let longRallyIDs = list.filteredRallies(filter: ReplayRallyFilter.longRallies).map(\.id)
+        XCTAssertEqual(longRallyIDs, [p1.eventId, p3.eventId])
     }
 
     // MARK: - 6. Active Rally Lookup & Chinese Duration Formatting
