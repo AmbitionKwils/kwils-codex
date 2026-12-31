@@ -26,7 +26,6 @@ class ReleaseReadiness:
         "NSMicrophoneUsageDescription",
         "NSLocationWhenInUseUsageDescription",
         "NSPhotoLibraryAddUsageDescription",
-        "NSPhotoLibraryUsageDescription",
         "NSLocalNetworkUsageDescription",
     )
     INFO_PLISTS = (

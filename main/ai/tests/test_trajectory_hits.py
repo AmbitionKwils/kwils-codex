@@ -3,6 +3,7 @@
 import sys
 import unittest
 from pathlib import Path
+from uuid import UUID
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -16,6 +17,17 @@ def track(xs, start=0):
 
 
 class TrajectoryHitTests(unittest.TestCase):
+    def test_replay_event_preserves_session_time_and_identity(self):
+        hit, = detect_hits_from_trajectory(track([0, 5, 0], start=30), fps=30)
+        session = UUID(int=1)
+        event = hit.replay_event(session)
+        self.assertEqual(event["sessionId"], str(session))
+        self.assertEqual(event["timestamp"], {"microseconds": 1_033_333})
+        self.assertEqual(event["eventId"], hit.replay_event(session)["eventId"])
+        self.assertNotEqual(event["eventId"], hit.replay_event(UUID(int=2))["eventId"])
+        self.assertEqual(event["metadata"]["hit_candidate"], "trajectory_v1")
+        self.assertEqual(event["confidence"], 0.9)
+
     def test_default_postprocessing_and_rally_share_session_time(self):
         raw = [(i, 6 * abs(i - 30), 5, 0.8) for i in range(20, 41)]
         points = postprocess_trajectory(raw).points
