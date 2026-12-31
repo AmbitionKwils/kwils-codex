@@ -13,6 +13,24 @@
 - `frame_count`：从首个输入帧到末个输入帧的含首尾跨度。
 - `coverage`：`(retained_detections + interpolated_frames) / frame_count`；空输入为 `0.0`。
 
+## 从轨迹生成回合候选（测试版）
+
+在 `main/ai` 下可用合成坐标复现调用。
+
+```python
+from eval.trajectory_postprocess import postprocess_trajectory
+from eval.trajectory_rally import segment_rallies_from_trajectory
+
+synthetic = [(i, 20.0, i * 6.0, 0.9) for i in range(10, 30)]
+track = postprocess_trajectory(synthetic)
+candidates = segment_rallies_from_trajectory(track.points, fps=10)
+assert [(r.start_time, r.end_time) for r in candidates] == [(1.0, 3.0)]
+```
+
+输入使用单机位、从零计数的恒定帧率时间轴。上游负责置信度过滤。只比较有坐标的非插值观测，默认两次观测之间最多允许缺失 0.45 秒，位移至少 2 像素才记为一次活动。相邻活动区间之间的空白超过 0.45 秒就切开。每段至少有两次活动，首尾跨度至少 2 秒。输出沿用评测模块的 `RallySegment`，秒区间为左闭右开，从首个活动帧到末个活动帧的下一帧，不补休息时间。
+
+轨迹没有球员运动信号，因此独立于 `rally_baseline.py` 的多信号规则，不填球员数据、不估球速。阈值受帧率、画面分辨率和机位影响，捡球可能误入候选，长时间遮挡可能拆散回合。`tests/test_trajectory_rally.py` 仅用合成数据验证逻辑，没有真实球场 F1，发布门禁保持 BLOCKED。
+
 ## 验证范围与限制
 
 `main/ai/tests/test_trajectory_postprocess.py` 使用内嵌的合成坐标序列，仅验证漏检插值、长缺口保留断开、离群与低置信过滤、空输入、全漏检和输入帧顺序校验。没有授权真实视频数据集，也没有实测精度、真实机位表现或球速指标。本实现是测试版后处理基线，不能据此声称能准确还原轨迹或落点。
