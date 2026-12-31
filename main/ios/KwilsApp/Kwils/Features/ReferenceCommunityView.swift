@@ -14,7 +14,7 @@ enum CommunityPrimaryTab: String, CaseIterable, Hashable {
     case latest = "最新"
 }
 
-private enum CommunityCategoryTab: String, CaseIterable, Hashable {
+fileprivate enum CommunityCategoryTab: String, CaseIterable, Hashable {
     case all = "全部"
     case match = "比赛"
     case training = "训练"
@@ -2104,15 +2104,15 @@ struct ReferenceCommunityView: View {
     @Environment(AppStore.self) private var store
     @Environment(MediaStore.self) private var media
 
-    let openNotifications: () -> Void
+    fileprivate let openNotifications: () -> Void
     @Binding private var requestedPostID: UUID?
 
-    @State private var selectedPrimaryTab: CommunityPrimaryTab = .recommend
-    @State private var selectedCategory: CommunityCategoryTab = .all
-    @State private var showComposer = false
-    @State private var showSearch = false
+    @State fileprivate var selectedPrimaryTab: CommunityPrimaryTab = .recommend
+    @State fileprivate var selectedCategory: CommunityCategoryTab = .all
+    @State fileprivate var showComposer = false
+    @State fileprivate var showSearch = false
     @State private var selectedDetail: ReferenceCommunityDetailSelection?
-    @State private var feedModel = CommunityFeedViewModel()
+    @State fileprivate var feedModel = CommunityFeedViewModel()
     @State private var videoCoordinator = FeedVideoCoordinator()
     @State private var viewportFrame: CGRect = .zero
     @State private var cardFrames: [UUID: CGRect] = [:]
@@ -2268,137 +2268,6 @@ struct ReferenceCommunityView: View {
         .accessibilityIdentifier("kwils.community.publish")
     }
 
-    private var header: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .top, spacing: 12) {
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack(spacing: 12) {
-                        ForEach(CommunityPrimaryTab.allCases, id: \.self) { tab in
-                            Button {
-                                selectedPrimaryTab = tab
-                            } label: {
-                                VStack(spacing: 6) {
-                                    Text(tab.rawValue)
-                                        .font(.system(size: 18, weight: selectedPrimaryTab == tab ? .bold : .semibold))
-                                        .foregroundStyle(selectedPrimaryTab == tab ? ReferenceDesign.ink : ReferenceDesign.tertiary)
-                                    Capsule()
-                                        .fill(selectedPrimaryTab == tab ? ReferenceDesign.limeDark : .clear)
-                                        .frame(height: 3)
-                                }
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                    Text("真正联网的羽球内容社区")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(ReferenceDesign.secondary)
-                }
-                Spacer()
-                HStack(spacing: 8) {
-                    headerIcon("magnifyingglass", action: { showSearch = true })
-                    headerIcon("bell", action: openNotifications)
-                }
-            }
-
-            Button(action: { showSearch = true }) {
-                HStack(spacing: 10) {
-                    Image(systemName: "magnifyingglass")
-                    Text("搜索球友、训练、高光、装备评测")
-                    Spacer()
-                }
-                .font(.system(size: 14, weight: .medium))
-                .foregroundStyle(ReferenceDesign.secondary)
-                .padding(.horizontal, 16)
-                .frame(height: 46)
-                .background(.white, in: Capsule())
-                .overlay { Capsule().stroke(ReferenceDesign.line, lineWidth: 1) }
-            }
-            .buttonStyle(.plain)
-        }
-        .padding(.top, 4)
-    }
-
-    private func headerIcon(_ systemName: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: systemName)
-                .font(.system(size: 18, weight: .semibold))
-                .foregroundStyle(ReferenceDesign.ink)
-                .frame(width: 42, height: 42)
-                .background(.white, in: Circle())
-                .overlay { Circle().stroke(ReferenceDesign.line, lineWidth: 1) }
-        }
-        .buttonStyle(.plain)
-    }
-
-    private var categoryTabs: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 10) {
-                ForEach(CommunityCategoryTab.allCases, id: \.self) { category in
-                    Button {
-                        selectedCategory = category
-                    } label: {
-                        Text(category.rawValue)
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(selectedCategory == category ? .white : ReferenceDesign.ink)
-                            .padding(.horizontal, 14)
-                            .frame(height: 34)
-                            .background(selectedCategory == category ? ReferenceDesign.ink : .white, in: Capsule())
-                            .overlay {
-                                Capsule()
-                                    .stroke(selectedCategory == category ? ReferenceDesign.ink : ReferenceDesign.line, lineWidth: 1)
-                            }
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .padding(.vertical, 2)
-        }
-    }
-
-    private var trendingTopics: [String] {
-        var ordered: [String] = []
-        for item in currentPosts.flatMap(\.topics).sorted(by: { $0.postCount > $1.postCount }).map(\.displayName)
-        where !item.isEmpty && !ordered.contains(item) {
-            ordered.append(item)
-        }
-        return Array(ordered.prefix(8))
-    }
-
-    private var trendingSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Trending Topics")
-                .font(.system(size: 15, weight: .bold))
-                .foregroundStyle(ReferenceDesign.ink)
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(trendingTopics, id: \.self) { topic in
-                        Text("#\(topic)")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(ReferenceDesign.ink)
-                            .padding(.horizontal, 12)
-                            .frame(height: 32)
-                            .background(ReferenceDesign.lime.opacity(0.85), in: Capsule())
-                    }
-                }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var stateBanner: some View {
-        switch feedModel.state(for: selectedPrimaryTab) {
-        case .offlineWithCache:
-            Label("网络不可用，当前显示缓存内容。", systemImage: "wifi.slash")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(Color.orange)
-                .padding(.horizontal, 14)
-                .frame(height: 36)
-                .background(.white, in: Capsule())
-        default:
-            EmptyView()
-        }
-    }
-
     private var feedSection: some View {
         Group {
             if feedModel.isLoading(tab: selectedPrimaryTab) && currentPosts.isEmpty {
@@ -2481,7 +2350,7 @@ struct ReferenceCommunityView: View {
         }
     }
 
-    private var currentPosts: [Post] {
+    fileprivate var currentPosts: [Post] {
         feedModel.posts(for: selectedPrimaryTab)
     }
 
