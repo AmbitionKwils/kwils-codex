@@ -43,6 +43,7 @@ enum ReplayHitTimelineBuilder {
             let timestamp = roundedTimestamp.seconds > seconds
                 ? SessionTimelineTimestamp(microseconds: microseconds - 1)
                 : roundedTimestamp
+            guard timestamp.seconds <= seconds else { return nil }
             if let rallyWindow, !rallyWindow.contains(timestamp) { return nil }
 
             let confidence = candidate.confidence.flatMap { score in
