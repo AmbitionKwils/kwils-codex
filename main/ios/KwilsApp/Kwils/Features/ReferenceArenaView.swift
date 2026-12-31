@@ -15,6 +15,7 @@ struct ReferenceArenaView: View {
     @State private var showVenueDetail = false
     @State private var showCurrentBooking = false
     @State private var selectedVenue: ArenaVenue?
+    @State private var levelSelfAssessment: Int?
 
     init(
         model: ArenaViewModel? = nil,
@@ -85,7 +86,8 @@ struct ReferenceArenaView: View {
         .sheet(isPresented: $showFilters) {
             ArenaFilterSheet(
                 venueFilters: $model.searchState.venueFilters,
-                matchFilters: $model.searchState.matchFilters
+                matchFilters: $model.searchState.matchFilters,
+                levelSelfAssessment: $levelSelfAssessment
             )
         }
         .sheet(isPresented: $showCityPicker) {
@@ -178,7 +180,7 @@ struct ReferenceArenaView: View {
                         comingSoonFeatureRow(
                             icon: "person.2.fill",
                             title: "约球友",
-                            detail: "按水平、单双打、时间和距离匹配球局，缺人时可发起约球。"
+                            detail: "开放后可按 1–7 级自评、单双打、时间和距离筛选球局。推荐水平即将开放，至少需要 5 场带有有效水平记录的比赛。"
                         )
                         comingSoonFeatureRow(
                             icon: "trophy.fill",
@@ -2098,6 +2100,7 @@ struct MatchFilter: Equatable, Sendable {
     var skillBand: ArenaSkillBand = .all
     var availableOnly = true
     var maxPrice = 120
+    var level: Int?
 }
 
 struct ArenaVenueQuery: Equatable, Sendable {
@@ -2149,9 +2152,13 @@ struct ArenaMatchQuery: Equatable, Sendable {
         let matchesText = queryText.isEmpty || match.searchIndex.localizedCaseInsensitiveContains(queryText) || venue.searchIndex.localizedCaseInsensitiveContains(queryText)
         let matchesDistance = venueQuery.distanceMeters(to: venue.coordinate) <= min(radiusMeters, filters.distanceKilometers * 1_000)
         let matchesSkill = filters.skillBand == .all || match.skillRange.contains(filters.skillBand)
+        let matchesLevel = filters.level.map { level in
+            ArenaLevelRecommendationEngine.levelRange.contains(level)
+                && match.skillMin <= Double(level) && Double(level) <= match.skillMax
+        } ?? true
         let matchesAvailability = !filters.availableOnly || match.status.allowsJoin
         let matchesPrice = match.price <= filters.maxPrice
-        return matchesText && matchesDistance && matchesSkill && matchesAvailability && matchesPrice
+        return matchesText && matchesDistance && matchesSkill && matchesLevel && matchesAvailability && matchesPrice
     }
 }
 
@@ -3780,11 +3787,22 @@ struct ArenaCityContent: Sendable {
 private struct ArenaFilterSheet: View {
     @Binding var venueFilters: VenueFilter
     @Binding var matchFilters: MatchFilter
+    @Binding var levelSelfAssessment: Int?
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
             Form {
+                #if DEBUG
+                if ArenaDemoPolicy.isDemoDataEnabled {
+                    ArenaLevelMatchingSection(
+                        selfAssessment: $levelSelfAssessment,
+                        matchLevel: $matchFilters.level,
+                        loadCompletedMatchLevels: ArenaLevelDemoHistory.load
+                    )
+                }
+                #endif
+
                 Section("Venue · 距离") {
                     Picker("最大距离", selection: $venueFilters.distanceKilometers) {
                         Text("3 km").tag(3)
@@ -3831,14 +3849,6 @@ private struct ArenaFilterSheet: View {
                     }
                 }
 
-                Section("Match · 运动水平") {
-                    Picker("推荐水平", selection: $matchFilters.skillBand) {
-                        ForEach(ArenaSkillBand.allCases, id: \.self) { level in
-                            Text(level.rawValue).tag(level)
-                        }
-                    }
-                }
-
                 Section("Match · 可加入") {
                     Toggle("只看可加入球局", isOn: $matchFilters.availableOnly)
                 }
@@ -3862,7 +3872,7 @@ private struct ArenaFilterSheet: View {
                 }
             }
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.large])
     }
 }
 
@@ -4018,6 +4028,8 @@ enum ArenaFixtures {
                 venueName: pudongVenues[0].name,
                 courtName: "12 号场",
                 level: "Lv.4.0+",
+                skillMin: 4.0,
+                skillMax: 7.0,
                 capacity: 4,
                 joinedCount: 3,
                 hostName: "Leon",
@@ -4033,6 +4045,8 @@ enum ArenaFixtures {
                 venueName: pudongVenues[1].name,
                 courtName: "08 号场",
                 level: "Lv.2.5–4.0",
+                skillMin: 2.5,
+                skillMax: 4.0,
                 capacity: 6,
                 joinedCount: 4,
                 hostName: "Iris",
@@ -4048,6 +4062,8 @@ enum ArenaFixtures {
                 venueName: pudongVenues[2].name,
                 courtName: "05 号场",
                 level: "Lv.1.0–2.5",
+                skillMin: 1.0,
+                skillMax: 2.5,
                 capacity: 6,
                 joinedCount: 6,
                 hostName: "Luna",
@@ -4142,6 +4158,8 @@ enum ArenaFixtures {
                 venueName: zhangjiangVenues[0].name,
                 courtName: "03 号场",
                 level: "Lv.3.5–4.5",
+                skillMin: 3.5,
+                skillMax: 4.5,
                 capacity: 4,
                 joinedCount: 2,
                 hostName: "Eric",
@@ -4182,6 +4200,8 @@ enum ArenaFixtures {
                 venueName: shenzhenVenues[0].name,
                 courtName: "09 号场",
                 level: "Lv.3.0–4.0",
+                skillMin: 3.0,
+                skillMax: 4.0,
                 capacity: 6,
                 joinedCount: 5,
                 hostName: "Suki",

@@ -47,3 +47,10 @@
 2. `CommunityView.swift` 重命名为 Arena 相关名称并隔离其遗留 mock（按总指令 §5.5，后续独立 PR）。
 3. 真实 Arena 后端 API 接入（场馆、空场、约球、赛事、预约与签到事务、访问凭证），验收通过后再将 `ArenaDemoPolicy.hasRealBackend` 切换为真实配置并移除默认模拟仓储依赖。
 4. `ArenaBooking` 补充真实场馆名与场地号后，联动修复 Today R5（`AppShell.swift:403`）。
+
+## 5. 约球水平推荐（总指令 §5.5 第 2 项）
+
+- Arena 的「筛选 → 约球水平」在显式开启的 DEBUG 演示中提供 1–7 级自评。用户可以按自评筛选，也可以主动采用推荐水平。球局命中条件是所选级别落在结构化水平区间内，保留原有距离、可加入状态和费用筛选。
+- 推荐使用合并的 `ArenaLevelRecommendationEngine`。不足五场或不足五个有效水平样本时显示未知。界面分别呈现加载、样本不足、出错、离线状态，读取失败时仍可按自评筛选。
+- 未接通真实比赛记录与 Arena 服务。常规运行展示「即将开放」。演示默认没有比赛记录，只有在显式开启 Arena DEBUG 演示后，`KWILS_ARENA_LEVEL_DEMO` 才能为推荐界面提供 `ready`、`missing`、`offline` 或 `error` 样本。
+- 验收入口为 `ArenaLevelRecommendationTests`、`testArenaMatchRepositoryPushesFiltersIntoQuery`、`KwilsReplayUITests` 的两个推荐用例，以及 `ArenaLevelMatchingSection` 的深色 AX3 Preview。App 入口当前固定浅色，组件深色验收走 Preview。当前提交环境无 Xcode 和 iOS 模拟器，截图、VoiceOver 及 Staging 端到端验收待执行。
