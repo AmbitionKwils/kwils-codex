@@ -10,7 +10,7 @@
 ![Backend](https://img.shields.io/badge/backend-Node%20%2B%20TypeScript-339933)
 ![Status](https://img.shields.io/badge/status-攻坚开发中-blue)
 
-> 状态更新于 2026-12-30。项目处于一个月集中攻坚期（2026-12-28 至 2027-01-28），尚未上架；本文如实标注已完成、测试版与未接通的部分，不把演示数据写成完成。
+> 状态更新于 2026-12-31。项目处于一个月集中攻坚期（2026-12-28 至 2027-01-28），尚未上架；本文如实标注已完成、测试版与未接通的部分，不把演示数据写成完成。
 
 ## 这是什么
 
@@ -32,7 +32,7 @@ App 固定五区：
 
 ## 实时亮点（最近合并）
 
-攻坚启动两天内已严审合并 18 个 PR（[#1](https://github.com/AmbitionKwils/kwils-codex/pull/1)–[#16](https://github.com/AmbitionKwils/kwils-codex/pull/16)、[#18](https://github.com/AmbitionKwils/kwils-codex/pull/18)、[#19](https://github.com/AmbitionKwils/kwils-codex/pull/19)），最新亮点：
+截至 2026-12-31，已合并 39 个 PR（[#1](https://github.com/AmbitionKwils/kwils-codex/pull/1)–[#27](https://github.com/AmbitionKwils/kwils-codex/pull/27)、[#30](https://github.com/AmbitionKwils/kwils-codex/pull/30)–[#39](https://github.com/AmbitionKwils/kwils-codex/pull/39)、[#41](https://github.com/AmbitionKwils/kwils-codex/pull/41)、[#42](https://github.com/AmbitionKwils/kwils-codex/pull/42)），最新亮点：
 
 - **社区高光帖预填**：真实记分、局分、回合时长与标签建议自动预填，≤4 步发布（[#19](https://github.com/AmbitionKwils/kwils-codex/pull/19)）
 - **回放回合筛选**：全部 / 我得分 / 对手得分 / 长回合，纯逻辑可测（[#18](https://github.com/AmbitionKwils/kwils-codex/pull/18)）
@@ -44,28 +44,34 @@ App 固定五区：
 - **回放记分时间轴**：关键分标记、点击跳播（[#11](https://github.com/AmbitionKwils/kwils-codex/pull/11)）
 - **今日页**：「刚刚这场」Hero 置顶、文案中文化、语义 token 迁移（[#3](https://github.com/AmbitionKwils/kwils-codex/pull/3)、[#10](https://github.com/AmbitionKwils/kwils-codex/pull/10)）
 - **CI 真门禁**：GitHub Actions macOS + Xcode 26 编译并跑 300+ 条单测，合并前必须真绿（[#5](https://github.com/AmbitionKwils/kwils-codex/pull/5)、[#12](https://github.com/AmbitionKwils/kwils-codex/pull/12)）
+- **录像可靠性继续补强**：新增分段完整性检查、异常录像恢复规划与堆叠机位模式；恢复规划仍未接真实文件操作，且均未做真机验收（[#31](https://github.com/AmbitionKwils/kwils-codex/pull/31)、[#38](https://github.com/AmbitionKwils/kwils-codex/pull/38)、[#39](https://github.com/AmbitionKwils/kwils-codex/pull/39)）
+- **社区组件拆分**：Feed、帖子详情、发布与搜索视图已拆分，保持既有行为，未替代真实后端验收（[#24](https://github.com/AmbitionKwils/kwils-codex/pull/24)、[#26](https://github.com/AmbitionKwils/kwils-codex/pull/26)、[#41](https://github.com/AmbitionKwils/kwils-codex/pull/41)）
+- **M4/M6 基础准备**：高光导出规划、隐私清单审计和只读上架预检已合并；这些不等于真实导出、TestFlight 或 App Store 提交完成（[#27](https://github.com/AmbitionKwils/kwils-codex/pull/27)、[#36](https://github.com/AmbitionKwils/kwils-codex/pull/36)、[#37](https://github.com/AmbitionKwils/kwils-codex/pull/37)）
+- **AI 仍是测试版**：高光排序与羽毛球轨迹后处理基线已加入，但只用合成数据测试，未测真实比赛准确率（[#35](https://github.com/AmbitionKwils/kwils-codex/pull/35)、[#42](https://github.com/AmbitionKwils/kwils-codex/pull/42)）
 
 ## 里程碑进度
 
 | 里程碑 | 内容 | 状态 |
 | --- | --- | --- |
-| M0 | 环境与 CI 门禁 | ✅ 完成（macOS/Xcode 26，300+ 单测真绿） |
-| M1 | 录得稳 | 🟡 主体完成，待真机验收（D1–D8 未验） |
-| M2 | 记得住（BWF 记分） | ✅ 完成（引擎 + UI + 事件落盘） |
-| M3 | 羽毛球 AI | 🧪 测试版：评测管线与回合切分基线为合成数据，未达指标（[#2](https://github.com/AmbitionKwils/kwils-codex/pull/2)、[#8](https://github.com/AmbitionKwils/kwils-codex/pull/8)） |
-| M4 | 看得懂（回放分析） | 🟡 已合并两批：记分时间轴、回合筛选 |
-| M5 | 发得出、约得到 | 🟡 进行中：Arena 空状态、生涯数据、社区高光预填已合并；「我的」诚实空状态 [#17](https://github.com/AmbitionKwils/kwils-codex/pull/17) 审查打回修复中 |
-| M6 | 上架 | ⬜ 未开始 |
+| M0 | 环境与 CI 门禁 | ✅ 工程门禁已合并（macOS/Xcode 26、300+ 单测工作流）；CI 结果仍以 Actions 实际运行记录为准 |
+| M1 | 录得稳 | 🟡 主体与可靠性规划已合并，待真机验收（D1–D8 未验；分段恢复仍是规划） |
+| M2 | 记得住（BWF 记分） | ✅ 引擎、录像页 UI、事件落盘与 Live Activity 纯逻辑投影已合并；未做真机运行验收 |
+| M3 | 羽毛球 AI | 🧪 测试版：评测管线、回合切分、高光排序、轨迹后处理均以合成数据/纯逻辑为主，未有真实准确率指标（[#2](https://github.com/AmbitionKwils/kwils-codex/pull/2)、[#8](https://github.com/AmbitionKwils/kwils-codex/pull/8)、[#35](https://github.com/AmbitionKwils/kwils-codex/pull/35)、[#42](https://github.com/AmbitionKwils/kwils-codex/pull/42)） |
+| M4 | 看得懂（回放分析） | 🟡 记分时间轴、回合筛选与高光导出规划已合并；真实媒体导出、球路落点和击球统计仍未完成（[#11](https://github.com/AmbitionKwils/kwils-codex/pull/11)、[#18](https://github.com/AmbitionKwils/kwils-codex/pull/18)、[#36](https://github.com/AmbitionKwils/kwils-codex/pull/36)） |
+| M5 | 发得出、约得到 | 🟡 进行中：社区高光预填、组件拆分、Arena 诚实空状态、生涯数据与「我的」诚实空状态已合并；真实约球/赛事/订单等服务仍未接通（[#14](https://github.com/AmbitionKwils/kwils-codex/pull/14)、[#16](https://github.com/AmbitionKwils/kwils-codex/pull/16)、[#17](https://github.com/AmbitionKwils/kwils-codex/pull/17)、[#19](https://github.com/AmbitionKwils/kwils-codex/pull/19)、[#24](https://github.com/AmbitionKwils/kwils-codex/pull/24)、[#26](https://github.com/AmbitionKwils/kwils-codex/pull/26)、[#41](https://github.com/AmbitionKwils/kwils-codex/pull/41)） |
+| M6 | 上架 | 🟡 上架准备已开始：隐私清单审计与只读 release preflight 已合并；尚未完成签名归档、TestFlight、App Review 或提交（[#27](https://github.com/AmbitionKwils/kwils-codex/pull/27)、[#37](https://github.com/AmbitionKwils/kwils-codex/pull/37)） |
 
 ## 功能现状（如实标注）
 
-- **录像**：横屏方向锁、无声录像标注、默认 1080p60（不支持自动回退 30）、存储/温度保护、中断恢复、架机位手动对齐引导均已合并。真机 60 分钟长录、发热与相机行为尚未验收（D1–D8），现以 CI 编译+单测替代并如实标注。
+- **录像**：横屏方向锁、无声录像标注、默认 1080p60（不支持自动回退 30）、存储/温度保护、中断恢复保护/规划、架机位手动对齐引导均已合并；真实文件恢复执行仍未完成。真机 60 分钟长录、发热与相机行为尚未验收（D1–D8），现以 CI 编译+单测替代并如实标注。
 - **记分**：BWF 规则引擎（21 分、每球得分、决胜分与换边等规则经网格与随机比赛测试覆盖），录像页可边录边记，比分事件落盘供回放与统计使用。
-- **回放**：记分事件时间轴、关键分标记、点击跳播、回合列表筛选已可用；球路落点、击球统计等分析未完成。
-- **AI**：指标评测管线、回合标注校验器与纯 Python 回合切分基线已就绪，但目前是**合成数据测试版**；真实球场指标（标定覆盖率、球员检测、羽球召回、回合 F1、高光精度）未达标前不宣称准确。杀球速度只能叫估算。许可证上避开 AGPL 方案，走 MIT/Apache 或 Apple Vision/Create ML 路线。
+- **回放**：记分事件时间轴、关键分标记、点击跳播、回合列表筛选已可用；高光导出目前只有可测规划，尚未接真实媒体导出；球路落点、击球统计等分析未完成。
+- **AI**：指标评测管线、回合标注校验器、纯 Python 回合切分、高光排序与轨迹后处理基线已就绪，但目前全部属于**测试版/合成数据验证**；真实球场指标（标定覆盖率、球员检测、羽球召回、回合 F1、高光精度）未达标前不宣称准确。轨迹后处理不代表真实落点或球速，杀球速度只能叫估算。许可证上避开 AGPL 方案，走 MIT/Apache 或 Apple Vision/Create ML 路线。
 - **社区**：高光帖可由真实比赛数据预填发布；后端含资料、上传、云视频、社区 feed、关注、帖子、点赞、评论等接口（本地 MVP）。
 - **Arena**：正式版真实数据未接通，当前为诚实空状态（显示即将开放），模拟数据仅在 DEBUG 开关下出现，不冒充真实场馆与约球。
-- **我的**：生涯数据已接真实聚合；杀球/移动等无真实来源的指标标「测试版·暂无」；部分入口的诚实空状态在 [#17](https://github.com/AmbitionKwils/kwils-codex/pull/17) 修复中。
+- **我的**：生涯数据已接真实聚合；杀球/移动等无真实来源的指标标「测试版·暂无」；6 个 BLOCKED 入口已改为诚实空状态或真实本地能力（[#17](https://github.com/AmbitionKwils/kwils-codex/pull/17)），仍需真机与后端接入后验收。
+
+**验证边界**：当前合并内容没有完成真实 iPhone 场地验收；录像长录、发热、相机行为、权限弹窗、动效/触感、社区真实媒体链路、Arena 真实数据和 TestFlight 流程均不能以模拟器、CI 或纯逻辑测试代替。AI 结果继续按测试版标注，不能写成生产准确率或已连接能力。
 
 ## 仓库结构
 
