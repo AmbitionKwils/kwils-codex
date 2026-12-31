@@ -1,6 +1,6 @@
 import SwiftUI
 
-private struct ReferenceCommunitySearch: View {
+struct ReferenceCommunitySearch: View {
     @Environment(\.dismiss) private var dismiss
 
     let openPost: (Post) -> Void
@@ -74,7 +74,7 @@ private struct ReferenceCommunitySearch: View {
     }
 }
 
-private func friendlyMessage(for error: Error) -> String {
+func friendlyMessage(for error: Error) -> String {
     if let apiError = error as? APIError {
         switch apiError {
         case .offline:
