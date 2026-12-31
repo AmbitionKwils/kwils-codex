@@ -48,6 +48,12 @@ assert (hit.frame, hit.timestamp_sec, hit.badge) == (30, 3.0, "测试版")
 
 `confidence` 取证据窗口中最低的检测置信度，任一点未提供分数则为 `None`。击球是否真实发生仍未知，空列表仅表示证据不足。画面抖动、落地反弹可能误报，平滑和遮挡可能掩盖击球。仅判断相对像素位移峰值，不输出球速。合成测试没有提供真实击球准确率或置信度校准。
 
+### 将单机位候选传给回放
+
+仅在帧号从主会话零点开始、与回放视频对齐时使用。分析生产方可调用 `hit.replay_event(session_id)`，其中 `session_id` 为当前会话的 `UUID`。将返回的字典按 `eventId` 合并进该场 `metadata/analysis.json` 的 `events`，保留原有记分、回合等事件。同一场同一帧会得到相同的事件 ID。不要混入其他机位或从零重新编号的片段。
+
+播放器只读取同场、来源为 `shuttle_provider` 且带有 `metadata.hit_candidate = "trajectory_v1"` 的 `shuttle_detected` 事件。导出函数不写文件，当前没有自动运行 Python 检测或同步到手机的任务。没有这些事件时播放器显示空状态。
+
 ## 验证范围与限制
 
 `main/ai/tests/test_trajectory_postprocess.py` 使用内嵌的合成坐标序列，仅验证漏检插值、长缺口保留断开、离群与低置信过滤、空输入、全漏检和输入帧顺序校验。没有授权真实视频数据集，也没有实测精度、真实机位表现或球速指标。本实现是测试版后处理基线，不能据此声称能准确还原轨迹或落点。

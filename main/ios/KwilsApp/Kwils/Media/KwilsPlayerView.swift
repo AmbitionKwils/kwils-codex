@@ -18,7 +18,11 @@ final class KwilsPlayerModel {
     private(set) var player = AVPlayer()
     var isPlaying = false
     var current: TimeInterval = 0
-    var duration: TimeInterval
+    var duration: TimeInterval {
+        didSet {
+            if duration != oldValue { refreshHits() }
+        }
+    }
     var rate: Float = 1.0
     var hasPlayableSource: Bool
 
@@ -28,6 +32,12 @@ final class KwilsPlayerModel {
 
     // 记分事件时间轴（只读消费 SessionAnalysis）
     private(set) var scoreTimelineState: ReplayScoreTimelineLoadState = .loading
+    private var hitCandidates: [ReplayHitCandidate] = []
+    private(set) var hits: [ReplayHitTimelineItem] = []
+
+    private func refreshHits() {
+        hits = ReplayHitTimelineBuilder.build(from: hitCandidates, playbackDuration: duration)
+    }
 
     // 回放回合列表与筛选（复用同一份 SessionAnalysis 投影）
     private(set) var rallyListState: ReplayRallyListLoadState = .loading
@@ -124,6 +134,8 @@ final class KwilsPlayerModel {
     }
 
     func loadScoreTimeline() async {
+        hitCandidates = []
+        hits = []
         scoreTimelineState = .loading
         rallyListState = .loading
         rallyStatisticsState = .loading
@@ -131,6 +143,10 @@ final class KwilsPlayerModel {
         guard !Task.isCancelled else { return }
         switch outcome {
         case .loaded(let analysis, _):
+            if asset.sessionID == nil || asset.sessionID == analysis.sessionId {
+                hitCandidates = ReplayHitTimelineBuilder.candidates(sessionID: analysis.sessionId, events: analysis.events)
+                refreshHits()
+            }
             let timeline = ReplayScoreTimelineBuilder.build(from: analysis)
             let statistics = ReplayRallyStatistics.summarize(sessionID: analysis.sessionId, events: analysis.events)
             scoreTimelineState = .loaded(timeline)
@@ -148,6 +164,14 @@ final class KwilsPlayerModel {
             rallyListState = .failed(message)
             rallyStatisticsState = .failed
         }
+    }
+
+    func jumpToHit(_ hit: ReplayHitTimelineItem) {
+        let target = hit.playbackSeekSeconds
+        if let a = loopA, let b = loopB, target < a || target >= b { clearLoop() }
+        pendingInitialSeekTime = nil
+        seek(to: target)
+        if hasPlayableSource, !isPlaying { togglePlay() }
     }
 
     func jumpToRally(_ rally: ReplayRallyItem) {
@@ -379,6 +403,7 @@ struct KwilsPlayerView: View {
                     pipButton
                 }
                 abLoopRow
+                hitTimeline
                 ReplayRallyStatisticsSection(state: model.rallyStatisticsState, isOnline: media.isOnline) {
                     Task { await model.loadScoreTimeline() }
                 }
@@ -399,6 +424,76 @@ struct KwilsPlayerView: View {
             }
             .padding(16)
         }
+    }
+
+    private var hitTimeline: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("击球候选（测试版）")
+                .font(.subheadline.bold()).foregroundStyle(Brand.textPrimary)
+            switch model.scoreTimelineState {
+            case .loading:
+                ProgressView("正在读取击球候选")
+            case .failed:
+                Button("无法读取击球候选，点击重试") {
+                    Task { await model.loadScoreTimeline() }
+                }
+                .frame(minHeight: 44)
+            case .loaded:
+                if model.hits.isEmpty {
+                    Text(media.isOnline ? "暂无可定位的击球候选" : "离线 · 本机暂无可定位的击球候选")
+                        .font(.caption).foregroundStyle(Brand.textSecondary)
+                } else {
+                    hitTrack
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        LazyHStack(spacing: 8) {
+                            ForEach(model.hits) { hit in
+                                Button { model.jumpToHit(hit) } label: {
+                                    Label(hit.timeLabel, systemImage: "play.circle")
+                                        .font(.callout.monospacedDigit())
+                                        .foregroundStyle(Brand.textPrimary)
+                                        .padding(.horizontal, 12)
+                                        .frame(minWidth: 44, minHeight: 44)
+                                        .background(Brand.surface, in: Capsule())
+                                }
+                                .accessibilityLabel("跳到击球候选 \(hit.timeLabel)")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Separate tap lane keeps the player's continuous scrub gesture intact.
+    private var hitTrack: some View {
+        GeometryReader { geo in
+            let width = max(0, geo.size.width - 12)
+            ZStack(alignment: .leading) {
+                Capsule().fill(Brand.hairline).frame(height: 4)
+                Path { path in
+                    for hit in model.hits {
+                        let x = position(hit.playbackSeekSeconds, width)
+                        path.addEllipse(in: CGRect(x: x, y: 16, width: 12, height: 12))
+                    }
+                }
+                .fill(Brand.statusInfo)
+                Rectangle().fill(Brand.textPrimary)
+                    .frame(width: 2, height: 22)
+                    .offset(x: progressWidth(width) + 5)
+            }
+            .contentShape(Rectangle())
+            .onTapGesture { location in
+                guard width > 0 else { return }
+                let scale = model.duration / Double(width)
+                if let hit = ReplayHitTimelineBuilder.nearest(
+                    in: model.hits, at: Double(location.x - 6) * scale, tolerance: 22 * scale
+                ) {
+                    model.jumpToHit(hit)
+                }
+            }
+        }
+        .frame(height: 44)
+        .accessibilityHidden(true)
     }
 
     private var speedMenu: some View {
