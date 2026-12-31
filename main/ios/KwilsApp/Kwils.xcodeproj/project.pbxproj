@@ -111,7 +111,9 @@
 		CFF4450EAC73F7537C6DFE0E /* AppStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA9DF8BAF6A27E0E60460C81 /* AppStore.swift */; };
 		D4A000000000000000000001 /* SessionAnalysisReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4A000000000000000000002 /* SessionAnalysisReader.swift */; };
 		D4A000000000000000000003 /* ReplayScoreTimeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4A000000000000000000004 /* ReplayScoreTimeline.swift */; };
+		D4C056000000000000000001 /* ReplayHitTimeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4C056000000000000000002 /* ReplayHitTimeline.swift */; };
 		D4A000000000000000000005 /* MediaReplayScoreTimelineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4A000000000000000000006 /* MediaReplayScoreTimelineTests.swift */; };
+		D4C056000000000000000003 /* ReplayHitTimelineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4C056000000000000000004 /* ReplayHitTimelineTests.swift */; };
 		D4B000000000000000000001 /* ReplayRallyList.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4B000000000000000000002 /* ReplayRallyList.swift */; };
 		D4B000000000000000000003 /* MediaReplayRallyFilterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4B000000000000000000004 /* MediaReplayRallyFilterTests.swift */; };
 		D4C047000000000000000001 /* ReplayRallyStatistics.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4C047000000000000000002 /* ReplayRallyStatistics.swift */; };
@@ -263,7 +265,9 @@
 		CF49B0F422F285CCFF179C28 /* AIViewModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIViewModels.swift; sourceTree = "<group>"; };
 		D4A000000000000000000002 /* SessionAnalysisReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionAnalysisReader.swift; sourceTree = "<group>"; };
 		D4A000000000000000000004 /* ReplayScoreTimeline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReplayScoreTimeline.swift; sourceTree = "<group>"; };
+		D4C056000000000000000002 /* ReplayHitTimeline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReplayHitTimeline.swift; sourceTree = "<group>"; };
 		D4A000000000000000000006 /* MediaReplayScoreTimelineTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaReplayScoreTimelineTests.swift; sourceTree = "<group>"; };
+		D4C056000000000000000004 /* ReplayHitTimelineTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReplayHitTimelineTests.swift; sourceTree = "<group>"; };
 		D4B000000000000000000002 /* ReplayRallyList.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReplayRallyList.swift; sourceTree = "<group>"; };
 		D4B000000000000000000004 /* MediaReplayRallyFilterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaReplayRallyFilterTests.swift; sourceTree = "<group>"; };
 		D4C047000000000000000002 /* ReplayRallyStatistics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReplayRallyStatistics.swift; sourceTree = "<group>"; };
@@ -450,6 +454,7 @@
 				642840DA7E9DD918B31241E6 /* EdgeGatewayTests.swift */,
 				D4B000000000000000000004 /* MediaReplayRallyFilterTests.swift */,
 				D4A000000000000000000006 /* MediaReplayScoreTimelineTests.swift */,
+				D4C056000000000000000004 /* ReplayHitTimelineTests.swift */,
 				D4C047000000000000000004 /* ReplayRallyStatisticsTests.swift */,
 				F37205BE64203A86253D30F3 /* MediaStoreTests.swift */,
 				329C3F104443F53407E1A660 /* PerceptionPipelineTests.swift */,
@@ -552,6 +557,7 @@
 				D4C047000000000000000002 /* ReplayRallyStatistics.swift */,
 				D4C050000000000000000002 /* ReplayRallyStatisticsSection.swift */,
 				D4A000000000000000000004 /* ReplayScoreTimeline.swift */,
+				D4C056000000000000000002 /* ReplayHitTimeline.swift */,
 			);
 			path = Media;
 			sourceTree = "<group>";
@@ -791,6 +797,7 @@
 				B3E06708497945ADE2F63808 /* RemoteCaptureSynchronization.swift in Sources */,
 				D4B000000000000000000001 /* ReplayRallyList.swift in Sources */,
 				D4A000000000000000000003 /* ReplayScoreTimeline.swift in Sources */,
+				D4C056000000000000000001 /* ReplayHitTimeline.swift in Sources */,
 				D4C047000000000000000001 /* ReplayRallyStatistics.swift in Sources */,
 				D4C050000000000000000001 /* ReplayRallyStatisticsSection.swift in Sources */,
 				8CD1615091B1CED952853A07 /* RuntimeEnvironment.swift in Sources */,
@@ -824,6 +831,7 @@
 				7244ECE1887FC0D6F55BAA1A /* EdgeGatewayTests.swift in Sources */,
 				D4B000000000000000000003 /* MediaReplayRallyFilterTests.swift in Sources */,
 				D4A000000000000000000005 /* MediaReplayScoreTimelineTests.swift in Sources */,
+				D4C056000000000000000003 /* ReplayHitTimelineTests.swift in Sources */,
 				D4C047000000000000000003 /* ReplayRallyStatisticsTests.swift in Sources */,
 				E9A2A736F1EE617EA42C80DD /* MediaStoreTests.swift in Sources */,
 				01A09B7004B75ECACBA9B95A /* PerceptionPipelineTests.swift in Sources */,
