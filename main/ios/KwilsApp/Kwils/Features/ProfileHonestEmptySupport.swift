@@ -12,8 +12,8 @@ import UIKit
 // 2. profile.orders       我的订单（后端无 /orders，真实支付不在范围内，诚实空状态 + 跳转会员）
 // 3. profile.activities   活动记录（后端仅 /activity/jobs 且 job_type 含未映射值，诚实空状态）
 // 4. settings.recording   录制偏好（复用真实本地 CaptureFramingGuidePreferencesStore + 只读 1080p60 默认）
-// 5. settings.cache       缓存（真实磁盘缓存统计与安全清理，严禁触碰录像原片与分析目录）
-// 6. settings.feedback    帮助反馈（后端无工单提交路由，诚实空状态 + 无敏诊断信息复制）
+// 5. settings.cache       缓存（统计和清理可重建的图片与网络缓存）
+// 6. settings.feedback    帮助反馈（后端无工单提交路由，系统分享与复制基础诊断信息）
 // ============================================================================
 
 enum ProfileBlockedEntryKind: String, CaseIterable, Identifiable, Sendable {
@@ -39,8 +39,10 @@ enum ProfileBlockedEntryKind: String, CaseIterable, Identifiable, Sendable {
 
     var badgeText: String {
         switch self {
-        case .games, .orders, .activities, .helpFeedback:
+        case .games, .orders, .activities:
             "暂未开放"
+        case .helpFeedback:
+            "系统分享"
         case .recordingPreferences:
             "本地偏好"
         case .cache:
@@ -66,7 +68,7 @@ enum ProfileBlockedEntryKind: String, CaseIterable, Identifiable, Sendable {
         case .activities: "活动记录暂未开放"
         case .recordingPreferences: "录制偏好"
         case .cache: "本地缓存管理"
-        case .helpFeedback: "帮助反馈暂未开放"
+        case .helpFeedback: "反馈诊断信息"
         }
     }
 
@@ -79,331 +81,25 @@ enum ProfileBlockedEntryKind: String, CaseIterable, Identifiable, Sendable {
         case .activities:
             "统一的赛事报名、签到与回放活动流尚未接入。服务端虽有媒体处理任务接口（/activity/jobs），但不覆盖活动记录且部分任务类型（如 community_transcode）尚未与客户端映射对齐，因此这里暂不混显或伪造记录。"
         case .recordingPreferences:
-            "以下架机位参考线偏好已与录像工作区共享本机持久化存储，修改后立即生效；视频规格与音频降级保护当前为只读系统默认策略。"
+            "参考线设置保存在此设备。打开录像即可查看效果。视频规格与麦克风降级策略由录像工作区管理。"
         case .cache:
-            "仅统计可安全清理的本机磁盘缓存（社区图片、网络请求缓存、临时文件），不含内存缓存。本地录像原片、记分分析与导出文件均受保护，不会被清理。"
+            "统计可重建的社区图片和网络响应的磁盘占用。清理后，社区图片和响应可能需要重新下载。"
         case .helpFeedback:
-            "应用内反馈工单提交接口尚未开放，这里不会假装已发送。你可以先复制不含账号密码与令牌的基础诊断信息，用于离线反馈与问题排查。"
+            "应用内工单暂未开放。你可以复制基础诊断信息，或通过系统分享选择其他 App 与接收方，自行发送。"
         }
     }
 
     var menuValue: String {
         switch self {
-        case .games, .orders, .activities, .helpFeedback:
+        case .games, .orders, .activities:
             "暂未开放"
+        case .helpFeedback:
+            "诊断与分享"
         case .recordingPreferences:
             "本地"
         case .cache:
             "磁盘"
         }
-    }
-}
-
-// MARK: - Local Disk Cache Inspection & Safe Clearing
-
-enum ProfileLocalCacheCategory: String, CaseIterable, Identifiable, Sendable {
-    case communityImages
-    case urlCache
-    case temporaryFiles
-
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .communityImages: "社区图片缓存"
-        case .urlCache: "网络请求缓存"
-        case .temporaryFiles: "临时文件"
-        }
-    }
-
-    var subtitle: String {
-        switch self {
-        case .communityImages: "Caches/KwilsCommunityImages（磁盘缩略图与详情图）"
-        case .urlCache: "URLCache 磁盘响应缓存"
-        case .temporaryFiles: "系统 tmp 目录下的临时导出与预览文件"
-        }
-    }
-}
-
-struct ProfileLocalCacheItem: Identifiable, Equatable, Sendable {
-    let category: ProfileLocalCacheCategory
-    let bytes: Int64
-    let fileCount: Int
-
-    var id: ProfileLocalCacheCategory { category }
-}
-
-struct ProfileLocalCacheSummary: Equatable, Sendable {
-    let items: [ProfileLocalCacheItem]
-    let protectedMediaBytes: Int64
-    let scannedAt: Date
-
-    static let empty = ProfileLocalCacheSummary(
-        items: ProfileLocalCacheCategory.allCases.map {
-            ProfileLocalCacheItem(category: $0, bytes: 0, fileCount: 0)
-        },
-        protectedMediaBytes: 0,
-        scannedAt: .distantPast
-    )
-
-    var totalPurgeableBytes: Int64 {
-        items.reduce(0) { $0 + max($1.bytes, 0) }
-    }
-
-    var totalFileCount: Int {
-        items.reduce(0) { $0 + max($1.fileCount, 0) }
-    }
-
-    var canClear: Bool {
-        totalPurgeableBytes > 0 || totalFileCount > 0
-    }
-}
-
-struct ProfileLocalCacheClearResult: Equatable, Sendable {
-    let beforeBytes: Int64
-    let afterBytes: Int64
-    let removedFileCount: Int
-    let failedItemCount: Int
-    let updatedSummary: ProfileLocalCacheSummary
-
-    var freedBytes: Int64 {
-        max(0, beforeBytes - afterBytes)
-    }
-
-    var statusMessage: String {
-        let freedText = ProfileLocalCacheService.formatBytes(freedBytes)
-        if failedItemCount > 0 {
-            return "已释放 \(freedText)，另有 \(failedItemCount) 项文件暂时无法删除（可能正在使用中）。"
-        }
-        if freedBytes == 0 && removedFileCount == 0 {
-            return "当前没有可清理的磁盘缓存。"
-        }
-        return "已清理磁盘缓存，实际释放 \(freedText)。"
-    }
-}
-
-struct ProfileLocalCacheLocations: Sendable {
-    let communityImagesDirectory: URL
-    let temporaryDirectory: URL
-    let protectedDirectories: [URL]
-
-    static func current(fileManager: FileManager = .default) -> Self {
-        let cachesBase = fileManager.urls(for: .cachesDirectory, in: .userDomainMask).first
-            ?? fileManager.temporaryDirectory
-        let communityImages = cachesBase.appendingPathComponent("KwilsCommunityImages", isDirectory: true)
-        let tempDir = fileManager.temporaryDirectory
-
-        var protected: [URL] = []
-        if let appSupport = try? fileManager.url(
-            for: .applicationSupportDirectory,
-            in: .userDomainMask,
-            appropriateFor: nil,
-            create: false
-        ) {
-            protected.append(appSupport.appendingPathComponent("KwilsMedia", isDirectory: true))
-            protected.append(appSupport.appendingPathComponent("Kwils/Sessions", isDirectory: true))
-            protected.append(appSupport.appendingPathComponent("KwilsMediaExports", isDirectory: true))
-        }
-
-        return Self(
-            communityImagesDirectory: communityImages,
-            temporaryDirectory: tempDir,
-            protectedDirectories: protected
-        )
-    }
-}
-
-struct ProfileLocalCacheService: Sendable {
-    private let locations: ProfileLocalCacheLocations
-    private let urlCacheDiskBytesProvider: @Sendable () -> Int64
-    private let urlCacheClearAction: @Sendable () -> Void
-
-    init(
-        locations: ProfileLocalCacheLocations = .current(),
-        urlCacheDiskBytesProvider: @escaping @Sendable () -> Int64 = {
-            Int64(max(URLCache.shared.currentDiskUsage, 0))
-        },
-        urlCacheClearAction: @escaping @Sendable () -> Void = {
-            URLCache.shared.removeAllCachedResponses()
-        }
-    ) {
-        self.locations = locations
-        self.urlCacheDiskBytesProvider = urlCacheDiskBytesProvider
-        self.urlCacheClearAction = urlCacheClearAction
-    }
-
-    func scan(referenceDate: Date = .now) -> ProfileLocalCacheSummary {
-        let imageMetrics = Self.directoryMetrics(at: locations.communityImagesDirectory)
-        let tempMetrics = Self.directoryMetrics(
-            at: locations.temporaryDirectory,
-            excluding: locations.protectedDirectories + [locations.communityImagesDirectory]
-        )
-        let urlDiskBytes = max(urlCacheDiskBytesProvider(), 0)
-        let protectedBytes = locations.protectedDirectories.reduce(Int64(0)) { partial, dir in
-            partial + Self.directoryMetrics(at: dir).bytes
-        }
-
-        return ProfileLocalCacheSummary(
-            items: [
-                ProfileLocalCacheItem(
-                    category: .communityImages,
-                    bytes: imageMetrics.bytes,
-                    fileCount: imageMetrics.fileCount
-                ),
-                ProfileLocalCacheItem(
-                    category: .urlCache,
-                    bytes: urlDiskBytes,
-                    fileCount: urlDiskBytes > 0 ? 1 : 0
-                ),
-                ProfileLocalCacheItem(
-                    category: .temporaryFiles,
-                    bytes: tempMetrics.bytes,
-                    fileCount: tempMetrics.fileCount
-                ),
-            ],
-            protectedMediaBytes: protectedBytes,
-            scannedAt: referenceDate
-        )
-    }
-
-    func clearPurgeable(referenceDate: Date = .now) -> ProfileLocalCacheClearResult {
-        let before = scan(referenceDate: referenceDate)
-        let fileManager = FileManager.default
-        var removedCount = 0
-        var failedCount = 0
-
-        let imageClear = Self.clearDirectoryContents(
-            at: locations.communityImagesDirectory,
-            excluding: locations.protectedDirectories,
-            recreateIfMissing: false,
-            fileManager: fileManager
-        )
-        removedCount += imageClear.removedCount
-        failedCount += imageClear.failedCount
-
-        urlCacheClearAction()
-
-        let tempClear = Self.clearDirectoryContents(
-            at: locations.temporaryDirectory,
-            excluding: locations.protectedDirectories + [locations.communityImagesDirectory],
-            recreateIfMissing: false,
-            fileManager: fileManager
-        )
-        removedCount += tempClear.removedCount
-        failedCount += tempClear.failedCount
-
-        let after = scan(referenceDate: referenceDate)
-        return ProfileLocalCacheClearResult(
-            beforeBytes: before.totalPurgeableBytes,
-            afterBytes: after.totalPurgeableBytes,
-            removedFileCount: removedCount,
-            failedItemCount: failedCount,
-            updatedSummary: after
-        )
-    }
-
-    static func formatBytes(_ bytes: Int64) -> String {
-        let clamped = max(bytes, 0)
-        if clamped >= 1_073_741_824 {
-            return String(format: "%.2f GB", Double(clamped) / 1_073_741_824)
-        }
-        if clamped >= 1_048_576 {
-            return String(format: "%.1f MB", Double(clamped) / 1_048_576)
-        }
-        if clamped >= 1024 {
-            return String(format: "%.0f KB", Double(clamped) / 1024)
-        }
-        return "\(clamped) B"
-    }
-
-    private struct DirectoryMetrics {
-        let bytes: Int64
-        let fileCount: Int
-    }
-
-    private struct DirectoryClearStats {
-        let removedCount: Int
-        let failedCount: Int
-    }
-
-    private static func directoryMetrics(at directory: URL, excluding excludedURLs: [URL] = []) -> DirectoryMetrics {
-        let fileManager = FileManager.default
-        let standardizedRoot = directory.resolvingSymlinksInPath().standardizedFileURL
-        guard fileManager.fileExists(atPath: standardizedRoot.path) else {
-            return DirectoryMetrics(bytes: 0, fileCount: 0)
-        }
-        let excludedPaths = excludedURLs.map { $0.resolvingSymlinksInPath().standardizedFileURL.path }
-        let keys: [URLResourceKey] = [.isRegularFileKey, .totalFileAllocatedSizeKey, .fileAllocatedSizeKey, .fileSizeKey]
-        guard let enumerator = fileManager.enumerator(
-            at: standardizedRoot,
-            includingPropertiesForKeys: keys,
-            options: [.skipsHiddenFiles]
-        ) else {
-            return DirectoryMetrics(bytes: 0, fileCount: 0)
-        }
-
-        var totalBytes: Int64 = 0
-        var count = 0
-        for case let fileURL as URL in enumerator {
-            let path = fileURL.resolvingSymlinksInPath().standardizedFileURL.path
-            if excludedPaths.contains(where: { isSameOrDescendant(path: path, rootPath: $0) }) {
-                enumerator.skipDescendants()
-                continue
-            }
-            guard let values = try? fileURL.resourceValues(forKeys: Set(keys)),
-                  values.isRegularFile == true else {
-                continue
-            }
-            let size = values.totalFileAllocatedSize ?? values.fileAllocatedSize ?? values.fileSize ?? 0
-            totalBytes += Int64(max(size, 0))
-            count += 1
-        }
-        return DirectoryMetrics(bytes: totalBytes, fileCount: count)
-    }
-
-    private static func clearDirectoryContents(
-        at directory: URL,
-        excluding excludedURLs: [URL],
-        recreateIfMissing: Bool,
-        fileManager: FileManager
-    ) -> DirectoryClearStats {
-        let standardizedRoot = directory.resolvingSymlinksInPath().standardizedFileURL
-        guard fileManager.fileExists(atPath: standardizedRoot.path) else {
-            if recreateIfMissing {
-                try? fileManager.createDirectory(at: standardizedRoot, withIntermediateDirectories: true)
-            }
-            return DirectoryClearStats(removedCount: 0, failedCount: 0)
-        }
-        let excludedPaths = excludedURLs.map { $0.resolvingSymlinksInPath().standardizedFileURL.path }
-        guard let entries = try? fileManager.contentsOfDirectory(
-            at: standardizedRoot,
-            includingPropertiesForKeys: nil,
-            options: [.skipsHiddenFiles]
-        ) else {
-            return DirectoryClearStats(removedCount: 0, failedCount: 1)
-        }
-
-        var removed = 0
-        var failed = 0
-        for entry in entries {
-            let entryPath = entry.resolvingSymlinksInPath().standardizedFileURL.path
-            if excludedPaths.contains(where: { isSameOrDescendant(path: entryPath, rootPath: $0) || isSameOrDescendant(path: $0, rootPath: entryPath) }) {
-                continue
-            }
-            do {
-                try fileManager.removeItem(at: entry)
-                removed += 1
-            } catch {
-                failed += 1
-            }
-        }
-        return DirectoryClearStats(removedCount: removed, failedCount: failed)
-    }
-
-    private static func isSameOrDescendant(path: String, rootPath: String) -> Bool {
-        if path == rootPath { return true }
-        let prefix = rootPath.hasSuffix("/") ? rootPath : rootPath + "/"
-        return path.hasPrefix(prefix)
     }
 }
 
