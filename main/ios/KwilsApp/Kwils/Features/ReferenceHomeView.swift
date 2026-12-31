@@ -579,7 +579,7 @@ struct ReferenceHomeView: View {
                     title: "AI 精彩",
                     detail: snapshot.lastSession == nil ? "先录一场再生成" : "查看高光与 AI 处理",
                     color: ReferenceDesign.limeDark,
-                    action: openLibrary
+                    action: openAIHighlights
                 )
                 quickAction(
                     icon: "play.rectangle.fill",
@@ -598,9 +598,9 @@ struct ReferenceHomeView: View {
                 quickAction(
                     icon: "questionmark.circle.fill",
                     title: "录制帮助",
-                    detail: "了解授权、机位与录制流程",
+                    detail: "独立帮助页即将开放",
                     color: ReferenceDesign.accentGuide,
-                    action: { store.notice = "进入录像页后可查看权限与机位帮助。" }
+                    action: { store.notice = "录制帮助页即将开放；当前请从录像页查看权限与机位状态。" }
                 )
             }
         }
@@ -982,6 +982,14 @@ struct ReferenceHomeView: View {
             return
         }
         openRecording(latestSession.id)
+    }
+
+    private func openAIHighlights() {
+        guard snapshot.lastSession != nil else {
+            store.notice = "还没有录像；完成第一场真实录像后，这里才会生成 AI 高光。"
+            return
+        }
+        openLibrary()
     }
 
     private func performPrimaryAction() {
