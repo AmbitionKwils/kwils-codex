@@ -32,6 +32,7 @@ final class KwilsPlayerModel {
 
     // 记分事件时间轴（只读消费 SessionAnalysis）
     private(set) var scoreTimelineState: ReplayScoreTimelineLoadState = .loading
+    private(set) var momentumGames: [ReplayMomentumGame] = []
     private var hitCandidates: [ReplayHitCandidate] = []
     private(set) var hits: [ReplayHitTimelineItem] = []
 
@@ -134,6 +135,7 @@ final class KwilsPlayerModel {
     }
 
     func loadScoreTimeline() async {
+        momentumGames = []
         hitCandidates = []
         hits = []
         scoreTimelineState = .loading
@@ -143,11 +145,15 @@ final class KwilsPlayerModel {
         guard !Task.isCancelled else { return }
         switch outcome {
         case .loaded(let analysis, _):
+            let timeline = ReplayScoreTimelineBuilder.build(from: analysis)
             if asset.sessionID == nil || asset.sessionID == analysis.sessionId {
                 hitCandidates = ReplayHitTimelineBuilder.candidates(sessionID: analysis.sessionId, events: analysis.events)
                 refreshHits()
+                let scores = analysis.events.allSatisfy { $0.sessionId == analysis.sessionId }
+                    ? timeline
+                    : ReplayScoreTimelineBuilder.build(from: analysis.events.filter { $0.sessionId == analysis.sessionId })
+                momentumGames = ReplayMomentumGame.project(scores)
             }
-            let timeline = ReplayScoreTimelineBuilder.build(from: analysis)
             let statistics = ReplayRallyStatistics.summarize(sessionID: analysis.sessionId, events: analysis.events)
             scoreTimelineState = .loaded(timeline)
             rallyListState = .loaded(
@@ -182,6 +188,10 @@ final class KwilsPlayerModel {
     }
 
     func jumpToScoreEvent(_ item: ReplayScoreEventItem) {
+        if let a = loopA, let b = loopB, item.timestampSeconds < a || item.timestampSeconds >= b {
+            clearLoop()
+        }
+        pendingInitialSeekTime = nil
         seek(to: item.timestampSeconds)
         if hasPlayableSource, !isPlaying {
             togglePlay()
@@ -407,6 +417,13 @@ struct KwilsPlayerView: View {
                 ReplayRallyStatisticsSection(state: model.rallyStatisticsState, isOnline: media.isOnline) {
                     Task { await model.loadScoreTimeline() }
                 }
+                ReplayMomentumSection(
+                    state: model.scoreTimelineState,
+                    games: model.momentumGames,
+                    duration: model.duration,
+                    onSelect: { item in model.jumpToScoreEvent(item) },
+                    onRetry: { Task { await model.loadScoreTimeline() } }
+                )
                 ReplayRallyListSectionView(
                     state: model.rallyListState,
                     activeRallyID: model.activeRally?.id,
