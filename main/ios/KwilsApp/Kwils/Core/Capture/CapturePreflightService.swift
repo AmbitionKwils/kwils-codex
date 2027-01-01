@@ -30,7 +30,7 @@ struct CapturePreflightSnapshot: Equatable, Sendable {
     var cameraAuthorized: Bool
     var microphoneAuthorized: Bool
     var sourceReady: Bool
-    var availableStorageBytes: Int64
+    var availableStorageBytes: Int64?
     var sessionHealthy: Bool
     var hasActiveSession: Bool
     var thermalState: CaptureThermalState
@@ -43,6 +43,7 @@ enum CapturePreflightWarning: Equatable, Sendable {
     case thermalPressure
     case remoteDeviceUnavailable
     case silentRecording(CaptureAudioDegradationReason)
+    case storageUnknown
     case lowStorage(availableBytes: Int64)
 }
 
@@ -74,7 +75,7 @@ struct CapturePreflightResult: Equatable, Sendable {
 
     func startBannerMessage(audioStatus: CaptureAudioStatus? = nil) -> String? {
         let hasThermal = warnings.contains(.thermalPressure)
-        let lowStorageText = lowStorageBytes.map {
+        let lowStorageText = warnings.contains(.storageUnknown) ? "可用存储未知，请检查本机空间" : lowStorageBytes.map {
             "可用存储仅剩 \(CaptureStoragePolicy.formatStorage($0))，不足 200MB 时将自动安全保存"
         }
         let effectiveSilentReason: CaptureAudioDegradationReason?
@@ -124,7 +125,6 @@ struct CapturePreflightService {
     func evaluate(_ snapshot: CapturePreflightSnapshot) -> CapturePreflightResult {
         var blocking: [CaptureError] = []
         var warnings: [CapturePreflightWarning] = []
-        let safeStorageBytes = max(0, snapshot.availableStorageBytes)
         if !snapshot.cameraAuthorized { blocking.append(.permissionDenied) }
         if !snapshot.microphoneAuthorized {
             warnings.append(.silentRecording(.permissionDenied))
@@ -132,10 +132,14 @@ struct CapturePreflightService {
             warnings.append(.silentRecording(.deviceUnavailable))
         }
         if !snapshot.sourceReady { blocking.append(.cameraUnavailable) }
-        if safeStorageBytes < Self.minimumFreeSpaceBytes {
-            blocking.append(.storageLow)
-        } else if safeStorageBytes < Self.lowStorageWarningBytes {
-            warnings.append(.lowStorage(availableBytes: safeStorageBytes))
+        if let bytes = snapshot.availableStorageBytes {
+            if bytes < Self.minimumFreeSpaceBytes {
+                blocking.append(.storageLow)
+            } else if bytes < Self.lowStorageWarningBytes {
+                warnings.append(.lowStorage(availableBytes: bytes))
+            }
+        } else {
+            warnings.append(.storageUnknown)
         }
         if !snapshot.sessionHealthy { blocking.append(.configurationFailed) }
         if snapshot.hasActiveSession { blocking.append(.unknown("已有录像会话正在处理中，请先完成当前录像。")) }
@@ -154,6 +158,7 @@ struct CapturePreflightService {
 
 /// Severity level for local storage capacity before and during recording.
 enum CaptureStorageLevel: String, Codable, Equatable, Sendable {
+    case unknown
     case healthy
     case warning
     case critical
@@ -204,7 +209,8 @@ struct CaptureStoragePolicy: Equatable, Sendable {
         elapsedSeconds > 0 && elapsedSeconds % monitorIntervalSeconds == 0
     }
 
-    func level(for availableBytes: Int64, isRecording: Bool) -> CaptureStorageLevel {
+    func level(for availableBytes: Int64?, isRecording: Bool) -> CaptureStorageLevel {
+        guard let availableBytes else { return .unknown }
         let safeBytes = max(0, availableBytes)
         if isRecording {
             if safeBytes < inRecordingCriticalBytes { return .critical }
@@ -217,9 +223,10 @@ struct CaptureStoragePolicy: Equatable, Sendable {
     }
 
     func evaluateInRecording(
-        availableBytes: Int64,
+        availableBytes: Int64?,
         previousLevel: CaptureStorageLevel
     ) -> (level: CaptureStorageLevel, action: CaptureStorageAction) {
+        guard let availableBytes else { return (.unknown, .none) }
         let safeBytes = max(0, availableBytes)
         let nextLevel = level(for: safeBytes, isRecording: true)
         switch nextLevel {
@@ -230,18 +237,44 @@ struct CaptureStoragePolicy: Equatable, Sendable {
             let message = "可用存储仅剩 \(Self.formatStorage(safeBytes))，正在安全停止并保存当前录像。"
             return (.critical, .safeStop(availableBytes: safeBytes, message: message))
         case .warning:
-            guard previousLevel == .healthy else {
+            guard previousLevel == .healthy || previousLevel == .unknown else {
                 return (.warning, .none)
             }
             let thresholdLabel = Self.formatStorage(inRecordingCriticalBytes)
             let message = "可用存储偏低（剩余 \(Self.formatStorage(safeBytes))），低于 \(thresholdLabel) 时将自动安全保存。"
             return (.warning, .warn(availableBytes: safeBytes, message: message))
-        case .healthy:
-            return (.healthy, .none)
+        case .healthy, .unknown:
+            return (nextLevel, .none)
         }
     }
 
-    static func formatStorage(_ bytes: Int64) -> String {
+    static func measuredBitRate(bytes: Int64, seconds: Double) -> Double? {
+        guard bytes > 0, seconds.isFinite, seconds >= 2 else { return nil }
+        return Double(bytes) * 8 / seconds
+    }
+
+    func remainingSeconds(availableBytes: Int64?, bitsPerSecond: Double?) -> Int? {
+        guard let availableBytes, let bitsPerSecond,
+              bitsPerSecond.isFinite, bitsPerSecond > 0 else { return nil }
+        let usable = max(0, availableBytes) - inRecordingCriticalBytes
+        return Int(exactly: (Double(max(0, usable)) * 8 / bitsPerSecond).rounded(.down))
+    }
+
+    func summary(availableBytes: Int64?, bitsPerSecond: Double?, isRecording: Bool) -> String {
+        guard let availableBytes else { return "可用存储未知" }
+        let space = Self.formatStorage(availableBytes)
+        if level(for: availableBytes, isRecording: isRecording) == .critical {
+            return "空间不足 · \(space)"
+        }
+        guard let seconds = remainingSeconds(availableBytes: availableBytes, bitsPerSecond: bitsPerSecond) else {
+            return "\(space) · 可录时长未知"
+        }
+        let time = seconds < 60 ? "\(seconds)秒" : "\(seconds / 60)分钟"
+        return "\(space) · 约可录\(time)"
+    }
+
+    static func formatStorage(_ bytes: Int64?) -> String {
+        guard let bytes else { return "未知" }
         let safeBytes = max(0, bytes)
         let gib: Int64 = 1_073_741_824
         if safeBytes >= gib {

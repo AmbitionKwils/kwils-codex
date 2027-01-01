@@ -307,7 +307,7 @@ final class RecordingEngine {
         recorder.stopRecording()
     }
 
-    static func availableFreeSpaceBytes() -> Int64 {
+    static func availableFreeSpaceBytes() -> Int64? {
         guard
             let supportURL = try? FileManager.default.url(
                 for: .applicationSupportDirectory,
@@ -316,18 +316,18 @@ final class RecordingEngine {
                 create: true
             )
         else {
-            return 0
+            return nil
         }
         if let values = try? supportURL.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]),
            let importantBytes = values.volumeAvailableCapacityForImportantUsage,
-           importantBytes > 0 {
+           importantBytes >= 0 {
             return importantBytes
         }
         if let attributes = try? FileManager.default.attributesOfFileSystem(forPath: supportURL.path),
            let value = attributes[.systemFreeSize] as? NSNumber {
-            return max(0, value.int64Value)
+            return value.int64Value >= 0 ? value.int64Value : nil
         }
-        return 0
+        return nil
     }
 }
 
@@ -359,7 +359,7 @@ final class CaptureCoordinator {
     let sessionManager: RecordingSessionManager
     private(set) var analysisPersistenceMessage: String?
     private let preflightService = CapturePreflightService()
-    private let availableStorageBytesProvider: @Sendable () -> Int64
+    private let availableStorageBytesProvider: @Sendable () -> Int64?
     private let thermalStateProvider: @Sendable () -> CaptureThermalState
 
     private var repository: LocalMediaRepository?
@@ -373,7 +373,7 @@ final class CaptureCoordinator {
         captureEngine: CaptureEngine,
         recordingEngine: RecordingEngine,
         sessionManager: RecordingSessionManager,
-        availableStorageBytesProvider: @escaping @Sendable () -> Int64 = RecordingEngine.availableFreeSpaceBytes,
+        availableStorageBytesProvider: @escaping @Sendable () -> Int64? = RecordingEngine.availableFreeSpaceBytes,
         thermalStateProvider: @escaping @Sendable () -> CaptureThermalState = CaptureCoordinator.systemThermalState
     ) {
         self.permissionService = permissionService
@@ -384,8 +384,13 @@ final class CaptureCoordinator {
         self.thermalStateProvider = thermalStateProvider
     }
 
-    func currentAvailableStorageBytes() -> Int64 {
-        max(0, availableStorageBytesProvider())
+    func currentAvailableStorageBytes() -> Int64? {
+        availableStorageBytesProvider()
+    }
+
+    func sampleStorage() async -> Int64? {
+        let read = availableStorageBytesProvider
+        return await Task.detached(priority: .utility) { read() }.value
     }
 
     func currentThermalState() -> CaptureThermalState {
@@ -726,8 +731,8 @@ final class RecordViewModel: ObservableObject {
     @Published private(set) var isBatteryCharging = false
     @Published private(set) var deviceCountSummary = "0 镜头"
     @Published private(set) var freeSpaceSummary = "可用存储 --"
-    @Published private(set) var availableStorageBytes: Int64 = 0
-    @Published private(set) var storageLevel: CaptureStorageLevel = .healthy
+    @Published private(set) var availableStorageBytes: Int64?
+    @Published private(set) var storageLevel: CaptureStorageLevel = .unknown
     @Published private(set) var thermalSummary = "温度检测中"
     @Published private(set) var thermalState: CaptureThermalState = .nominal
     @Published private(set) var activeAutoStopReason: CaptureAutoStopReason?
@@ -837,6 +842,7 @@ final class RecordViewModel: ObservableObject {
     private var hasWarnedThermalSeriousInSession = false
     private var autoStopTriggeredInSession = false
     private var isThermalStepDownInFlight = false
+    private var storageSampleTask: Task<Void, Never>?
     private var lastCheckedStorageSecond = -1
     private let captureContext: CaptureContext?
     private let captureAccessToken: CaptureAccessToken?
@@ -858,7 +864,7 @@ final class RecordViewModel: ObservableObject {
         thermalPolicy: CaptureThermalProtectionPolicy = .default,
         framingGuidePreferencesStore: CaptureFramingGuidePreferencesStore = CaptureFramingGuidePreferencesStore(),
         pileCameraCalibrationStore: CapturePileCameraCalibrationStore = CapturePileCameraCalibrationStore(),
-        availableStorageBytesProvider: @escaping @Sendable () -> Int64 = RecordingEngine.availableFreeSpaceBytes,
+        availableStorageBytesProvider: @escaping @Sendable () -> Int64? = RecordingEngine.availableFreeSpaceBytes,
         thermalStateProvider: @escaping @Sendable () -> CaptureThermalState = CaptureCoordinator.systemThermalState,
         batterySnapshotProvider: @escaping @MainActor () -> (percentage: Int?, isCharging: Bool) = RecordViewModel.systemBatterySnapshot
     ) {
@@ -871,7 +877,7 @@ final class RecordViewModel: ObservableObject {
         self.thermalStateProvider = thermalStateProvider
         self.batterySnapshotProvider = batterySnapshotProvider
         let initialPreferences = framingGuidePreferencesStore.load()
-        let initialStorageBytes = max(0, availableStorageBytesProvider())
+        let initialStorageBytes = availableStorageBytesProvider()
         let initialThermal = thermalStateProvider()
         let initialBattery = batterySnapshotProvider()
         _framingGuidePreferences = Published(initialValue: initialPreferences)
@@ -1565,7 +1571,14 @@ final class RecordViewModel: ObservableObject {
                    self.storagePolicy.shouldSampleStorage(elapsedSeconds: seconds),
                    seconds != self.lastCheckedStorageSecond {
                     self.lastCheckedStorageSecond = seconds
-                    self.checkStorageProtectionDuringRecording()
+                    guard self.storageSampleTask == nil else { return }
+                    self.storageSampleTask = Task { [weak self, coordinator = self.coordinator] in
+                        let bytes = await coordinator.sampleStorage()
+                        guard let self, !Task.isCancelled else { return }
+                        self.storageSampleTask = nil
+                        guard self.state == .recording else { return }
+                        self.applyStorageSample(bytes)
+                    }
                 }
             }
             .store(in: &cancellables)
@@ -1810,10 +1823,13 @@ final class RecordViewModel: ObservableObject {
     }
 
     func checkStorageProtectionDuringRecording() {
-        let freeBytes = coordinator.currentAvailableStorageBytes()
+        applyStorageSample(coordinator.currentAvailableStorageBytes())
+    }
+
+    private func applyStorageSample(_ freeBytes: Int64?) {
         availableStorageBytes = freeBytes
         let isRecording = state.isActiveCapture || coordinator.captureEngine.recorder.isCaptureActive
-        freeSpaceSummary = "可用存储 \(CaptureStoragePolicy.formatStorage(freeBytes))"
+        freeSpaceSummary = storageSummary(isRecording: isRecording)
         guard isRecording else {
             storageLevel = storagePolicy.level(for: freeBytes, isRecording: false)
             recomputePreCaptureChecklist()
@@ -1821,7 +1837,7 @@ final class RecordViewModel: ObservableObject {
         }
         let evaluation = storagePolicy.evaluateInRecording(
             availableBytes: freeBytes,
-            previousLevel: storageLevel
+            previousLevel: storageLevel == .critical && !autoStopTriggeredInSession ? .unknown : storageLevel
         )
         storageLevel = evaluation.level
         switch evaluation.action {
@@ -2119,6 +2135,10 @@ final class RecordViewModel: ObservableObject {
     }
 
     private func transition(to next: CaptureState) {
+        if next != .recording {
+            storageSampleTask?.cancel()
+            storageSampleTask = nil
+        }
         do {
             var machine = CaptureStateMachine(state: state)
             try machine.transition(to: next)
@@ -2223,12 +2243,20 @@ final class RecordViewModel: ObservableObject {
         evaluateThermalProtection(for: thermalStateProvider())
     }
 
+    private func storageSummary(isRecording: Bool) -> String {
+        storagePolicy.summary(
+            availableBytes: availableStorageBytes,
+            bitsPerSecond: coordinator.captureEngine.recorder.storageBitRate(isRecording: isRecording),
+            isRecording: isRecording
+        )
+    }
+
     private func refreshFreeSpaceSummary(isRecording: Bool? = nil) {
         let freeBytes = coordinator.currentAvailableStorageBytes()
         availableStorageBytes = freeBytes
         let activeCapture = isRecording ?? (state.isActiveCapture || coordinator.captureEngine.recorder.isCaptureActive)
         storageLevel = storagePolicy.level(for: freeBytes, isRecording: activeCapture)
-        freeSpaceSummary = "可用存储 \(CaptureStoragePolicy.formatStorage(freeBytes))"
+        freeSpaceSummary = storageSummary(isRecording: activeCapture)
         recomputePreCaptureChecklist()
     }
 
@@ -2574,6 +2602,8 @@ private struct RecordTopBar: View {
 
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
+                        storagePill
+                            .accessibilityIdentifier("kwils.capture.storage")
                         RecordInfoPill(text: formatLabel)
                         if let videoFallbackLabel {
                             RecordWarningPill(
@@ -2586,8 +2616,6 @@ private struct RecordTopBar: View {
                         RecordInfoPill(text: networkLabel)
                         RecordInfoPill(text: batteryLabel)
                         RecordInfoPill(text: deviceLabel)
-                        storagePill
-                            .accessibilityIdentifier("kwils.capture.storage")
                         thermalPill
                             .accessibilityIdentifier("kwils.capture.thermal")
                         RecordInfoPill(text: aiLabel)
@@ -2616,7 +2644,7 @@ private struct RecordTopBar: View {
         switch storageLevel {
         case .healthy:
             RecordInfoPill(text: storageLabel)
-        case .warning:
+        case .unknown, .warning:
             RecordWarningPill(icon: "internaldrive.fill", text: storageLabel)
         case .critical:
             RecordCriticalPill(icon: "internaldrive.fill", text: storageLabel)

@@ -169,7 +169,7 @@ struct CaptureInterruptionRecoveryMachine: Equatable, Sendable {
         currentState: CaptureState,
         awaitingSave: Bool,
         thermalState: CaptureThermalState,
-        availableStorageBytes: Int64
+        availableStorageBytes: Int64?
     ) -> CaptureRecoveryDecision {
         if awaitingSave {
             if canAutoRecover(
@@ -206,7 +206,7 @@ struct CaptureInterruptionRecoveryMachine: Equatable, Sendable {
 
     mutating func handleAutoStopSaveCompleted(
         thermalState: CaptureThermalState,
-        availableStorageBytes: Int64
+        availableStorageBytes: Int64?
     ) -> CaptureRecoveryDecision {
         let shouldAttemptAutoRecovery = pendingRecoveryAfterSave || requiresReconfigureOnRecovery
         pendingRecoveryAfterSave = false
@@ -234,7 +234,7 @@ struct CaptureInterruptionRecoveryMachine: Equatable, Sendable {
 
     private func canAutoRecover(
         thermalState: CaptureThermalState,
-        availableStorageBytes: Int64
+        availableStorageBytes: Int64?
     ) -> Bool {
         recoveryBlockedNotice(
             thermalState: thermalState,
@@ -244,13 +244,13 @@ struct CaptureInterruptionRecoveryMachine: Equatable, Sendable {
 
     private func recoveryBlockedNotice(
         thermalState: CaptureThermalState,
-        availableStorageBytes: Int64
+        availableStorageBytes: Int64?
     ) -> String? {
         switch activeStopReason {
         case .thermalCritical where thermalState == .critical:
             return "设备温度仍过高，请待设备降温后再重新准备。"
         case .storageLow, .storageFull:
-            if max(0, availableStorageBytes) < CapturePreflightService.minimumFreeSpaceBytes {
+            if let availableStorageBytes, availableStorageBytes < CapturePreflightService.minimumFreeSpaceBytes {
                 return "本地可用存储仍不足 500MB，请清理空间后再重新准备。"
             }
             return nil
