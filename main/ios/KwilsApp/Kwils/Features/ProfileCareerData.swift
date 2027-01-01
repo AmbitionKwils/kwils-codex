@@ -167,6 +167,7 @@ struct ProfileCareerSessionRecord: Identifiable, Equatable, Sendable {
     let duration: TimeInterval
     let wins: Int
     let losses: Int
+    let completedMatchesWithoutResult: Int
     let unfinishedMatches: Int
     let gamesWon: Int
     let gamesLost: Int
@@ -174,6 +175,10 @@ struct ProfileCareerSessionRecord: Identifiable, Equatable, Sendable {
     let scoreline: String?
     let outcome: ProfileCareerSessionOutcome
     let analysisCorrupted: Bool
+
+    var completedMatchCount: Int {
+        wins + losses + completedMatchesWithoutResult
+    }
 
     var hasScoreActivity: Bool {
         (wins + losses + unfinishedMatches) > 0 || (gamesWon + gamesLost) > 0
@@ -359,6 +364,7 @@ struct ProfileCareerSnapshot: Equatable, Sendable {
     let thirtyDays: ProfileCareerWindowSummary
     let ninetyDays: ProfileCareerWindowSummary
     let allTime: ProfileCareerWindowSummary
+    let completedTrainingSessions: [ProfileCareerSessionRecord]
 
     var isEmpty: Bool {
         allTime.isEmpty
@@ -381,7 +387,8 @@ struct ProfileCareerSnapshot: Equatable, Sendable {
         sevenDays: .empty(for: .sevenDays),
         thirtyDays: .empty(for: .thirtyDays),
         ninetyDays: .empty(for: .ninetyDays),
-        allTime: .empty(for: .all)
+        allTime: .empty(for: .all),
+        completedTrainingSessions: []
     )
 }
 
@@ -463,6 +470,7 @@ enum ProfileCareerAggregator {
 
         var wins = 0
         var losses = 0
+        var completedMatchesWithoutResult = 0
         var unfinishedMatches = 0
         var gamesWon = 0
         var gamesLost = 0
@@ -485,9 +493,13 @@ enum ProfileCareerAggregator {
                     }
                 } else {
                     unfinishedMatches += 1
+                    completedMatchesWithoutResult += 1
                 }
             } else {
                 unfinishedMatches += 1
+                if last.manuallyCompleted == true {
+                    completedMatchesWithoutResult += 1
+                }
             }
 
             if let segmentScoreline = reconstructScoreline(for: segment) {
@@ -560,6 +572,7 @@ enum ProfileCareerAggregator {
             duration: cleanDuration,
             wins: wins,
             losses: losses,
+            completedMatchesWithoutResult: completedMatchesWithoutResult,
             unfinishedMatches: unfinishedMatches,
             gamesWon: gamesWon,
             gamesLost: gamesLost,
@@ -617,7 +630,8 @@ enum ProfileCareerAggregator {
                 records: evaluated,
                 referenceDate: referenceDate,
                 calendar: calendar
-            )
+            ),
+            completedTrainingSessions: evaluated.filter { $0.completedMatchCount > 0 }
         )
     }
 

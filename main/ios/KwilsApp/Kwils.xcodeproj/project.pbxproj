@@ -133,6 +133,7 @@
 		D4C067000000000000000003 /* ReplayPictureInPictureTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4C067000000000000000004 /* ReplayPictureInPictureTests.swift */; };
 		E5C0DE000000000000000017 /* ProfileCareerData.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5C0DE000000000000000018 /* ProfileCareerData.swift */; };
 		E5C0DE000000000000000019 /* ProfileCareerDataTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5C0DE00000000000000001A /* ProfileCareerDataTests.swift */; };
+		5E9E5DAA76F14BE6BA1B06FD /* ProfileTrainingSummary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 21AB19B7483F4BEB8EA2C1FF /* ProfileTrainingSummary.swift */; };
 		E5C0DE000000000000000021 /* ProfileHonestEmptySupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5C0DE000000000000000022 /* ProfileHonestEmptySupport.swift */; };
 		4B33B32183FB4C5585F12001 /* ProfileLocalCacheService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B33B32183FB4C5585F12002 /* ProfileLocalCacheService.swift */; };
 		5CE071A278C34FAC902B0001 /* GearInventoryStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5CE071A278C34FAC902B0002 /* GearInventoryStore.swift */; };
@@ -305,6 +306,7 @@
 		D4C067000000000000000004 /* ReplayPictureInPictureTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReplayPictureInPictureTests.swift; sourceTree = "<group>"; };
 		E5C0DE000000000000000018 /* ProfileCareerData.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileCareerData.swift; sourceTree = "<group>"; };
 		E5C0DE00000000000000001A /* ProfileCareerDataTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileCareerDataTests.swift; sourceTree = "<group>"; };
+		21AB19B7483F4BEB8EA2C1FF /* ProfileTrainingSummary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileTrainingSummary.swift; sourceTree = "<group>"; };
 		E5C0DE000000000000000022 /* ProfileHonestEmptySupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileHonestEmptySupport.swift; sourceTree = "<group>"; };
 		4B33B32183FB4C5585F12002 /* ProfileLocalCacheService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileLocalCacheService.swift; sourceTree = "<group>"; };
 		5CE071A278C34FAC902B0002 /* GearInventoryStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GearInventoryStore.swift; sourceTree = "<group>"; };
@@ -397,6 +399,7 @@
 				BABD9A49DAA94FF3707EFB7D /* HomeView.swift */,
 				7D54C2AD41A30ABD3737B38C /* ProfessionalCaptureView.swift */,
 				E5C0DE000000000000000018 /* ProfileCareerData.swift */,
+				21AB19B7483F4BEB8EA2C1FF /* ProfileTrainingSummary.swift */,
 				E5C0DE000000000000000022 /* ProfileHonestEmptySupport.swift */,
 				4B33B32183FB4C5585F12002 /* ProfileLocalCacheService.swift */,
 				5CE071A278C34FAC902B0002 /* GearInventoryStore.swift */,
@@ -824,6 +827,7 @@
 				8F45A8F6336FD5EB61E79778 /* ProcessingJob.swift in Sources */,
 				8F51913C7E8FF6289DCAFDC9 /* ProfessionalCaptureView.swift in Sources */,
 				E5C0DE000000000000000017 /* ProfileCareerData.swift in Sources */,
+				5E9E5DAA76F14BE6BA1B06FD /* ProfileTrainingSummary.swift in Sources */,
 				E5C0DE000000000000000021 /* ProfileHonestEmptySupport.swift in Sources */,
 				4B33B32183FB4C5585F12001 /* ProfileLocalCacheService.swift in Sources */,
 				5CE071A278C34FAC902B0001 /* GearInventoryStore.swift in Sources */,
