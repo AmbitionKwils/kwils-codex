@@ -114,6 +114,7 @@
 		D02600000000000000000009 /* CommunityHeaderComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0260000000000000000000A /* CommunityHeaderComponents.swift */; };
 		D0260000000000000000000B /* CommunityFeedSectionComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0260000000000000000000C /* CommunityFeedSectionComponents.swift */; };
 		D0260000000000000000000D /* CommunityFeedMediaSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0260000000000000000000E /* CommunityFeedMediaSupport.swift */; };
+		D0260000000000000000000F /* CommunityPostComposerSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = D02600000000000000000010 /* CommunityPostComposerSupport.swift */; };
 		CFE3906E9DDEF58F5472A441 /* MediaTaskCentersView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 73AFE0755AD4E70A08898C7D /* MediaTaskCentersView.swift */; };
 		CFF4450EAC73F7537C6DFE0E /* AppStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA9DF8BAF6A27E0E60460C81 /* AppStore.swift */; };
 		D4A000000000000000000001 /* SessionAnalysisReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4A000000000000000000002 /* SessionAnalysisReader.swift */; };
@@ -272,6 +273,7 @@
 		D0260000000000000000000A /* CommunityHeaderComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommunityHeaderComponents.swift; sourceTree = "<group>"; };
 		D0260000000000000000000C /* CommunityFeedSectionComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommunityFeedSectionComponents.swift; sourceTree = "<group>"; };
 		D0260000000000000000000E /* CommunityFeedMediaSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommunityFeedMediaSupport.swift; sourceTree = "<group>"; };
+		D02600000000000000000010 /* CommunityPostComposerSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommunityPostComposerSupport.swift; sourceTree = "<group>"; };
 		BA9DF8BAF6A27E0E60460C81 /* AppStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppStore.swift; sourceTree = "<group>"; };
 		BABD9A49DAA94FF3707EFB7D /* HomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeView.swift; sourceTree = "<group>"; };
 		BCB43BC5A11F71607778AB3D /* Info-Release.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = "Info-Release.plist"; sourceTree = "<group>"; };
@@ -414,6 +416,7 @@
 				D0260000000000000000000A /* CommunityHeaderComponents.swift */,
 				D0260000000000000000000C /* CommunityFeedSectionComponents.swift */,
 				D0260000000000000000000E /* CommunityFeedMediaSupport.swift */,
+				D02600000000000000000010 /* CommunityPostComposerSupport.swift */,
 				EE6121F53493964F8F6EAF19 /* ReferenceDesignComponents.swift */,
 				C22F42E2E6D3AF44291A6AF7 /* ReferenceHomeView.swift */,
 				40D31687D6394EC9941B28B2 /* RecordingHelpView.swift */,
@@ -848,6 +851,7 @@
 				D02600000000000000000009 /* CommunityHeaderComponents.swift in Sources */,
 				D0260000000000000000000B /* CommunityFeedSectionComponents.swift in Sources */,
 				D0260000000000000000000D /* CommunityFeedMediaSupport.swift in Sources */,
+				D0260000000000000000000F /* CommunityPostComposerSupport.swift in Sources */,
 				3B75D50D54254B42B91F8381 /* ReferenceDesignComponents.swift in Sources */,
 				9100DD345EC93851C93868B4 /* ReferenceHomeView.swift in Sources */,
 				73F4AC41B3824EB783745DC3 /* RecordingHelpView.swift in Sources */,
