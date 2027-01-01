@@ -5,6 +5,7 @@ import SwiftUI
 @MainActor
 struct ReferenceArenaView: View {
     @Environment(AppStore.self) private var store
+    @Environment(MediaStore.self) private var media
     @State private var model: ArenaViewModel
     @State private var captureFlow: ArenaCaptureFlowModel
     let openRoute: (AppRoute) -> Void
@@ -15,7 +16,8 @@ struct ReferenceArenaView: View {
     @State private var showVenueDetail = false
     @State private var showCurrentBooking = false
     @State private var selectedVenue: ArenaVenue?
-    @State private var levelSelfAssessment: Int?
+    @State private var demoLevelSelfAssessment: Int?
+    @AppStorage("kwils.arena.localLevelSelfAssessment") private var localLevelSelfAssessment: Int?
 
     init(
         model: ArenaViewModel? = nil,
@@ -87,7 +89,7 @@ struct ReferenceArenaView: View {
             ArenaFilterSheet(
                 venueFilters: $model.searchState.venueFilters,
                 matchFilters: $model.searchState.matchFilters,
-                levelSelfAssessment: $levelSelfAssessment
+                levelSelfAssessment: $demoLevelSelfAssessment
             )
         }
         .sheet(isPresented: $showCityPicker) {
@@ -124,6 +126,20 @@ struct ReferenceArenaView: View {
         }
     }
 
+    private var localLevelRecommendationCard: some View {
+        let candidates = ProfileCareerInputCollector.collectCandidates(
+            recordings: store.recordings,
+            assets: media.assets
+        )
+        return ReferenceCard {
+            ArenaLevelMatchingSection(
+                selfAssessment: $localLevelSelfAssessment,
+                source: .local(candidates)
+            )
+            .padding(16)
+        }
+    }
+
     private var comingSoonContent: some View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 16) {
@@ -140,6 +156,8 @@ struct ReferenceArenaView: View {
                         .padding(.vertical, 6)
                         .background(ReferenceDesign.lime.opacity(0.35), in: Capsule())
                 }
+
+                localLevelRecommendationCard
 
                 ReferenceCard(radius: ReferenceDesign.cardRadius) {
                     VStack(alignment: .leading, spacing: 12) {
@@ -180,7 +198,7 @@ struct ReferenceArenaView: View {
                         comingSoonFeatureRow(
                             icon: "person.2.fill",
                             title: "约球友",
-                            detail: "开放后可按 1–7 级自评、单双打、时间和距离筛选球局。推荐水平即将开放，至少需要 5 场带有有效水平记录的比赛。"
+                            detail: "开放后可按水平、单双打、时间和距离筛选球局。"
                         )
                         comingSoonFeatureRow(
                             icon: "trophy.fill",
@@ -3798,7 +3816,7 @@ private struct ArenaFilterSheet: View {
                     ArenaLevelMatchingSection(
                         selfAssessment: $levelSelfAssessment,
                         matchLevel: $matchFilters.level,
-                        loadCompletedMatchLevels: ArenaLevelDemoHistory.load
+                        source: .demo
                     )
                 }
                 #endif
