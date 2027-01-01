@@ -10,6 +10,19 @@ struct ProfileTrainingPeriod: Equatable {
 
     var matchCount: Int { wins + losses + unknownResults }
 
+    var durationText: String {
+        let duration = ProfileCareerDurationFormatter.fullText(knownDuration)
+        guard hasUnknownDuration else { return "录像 \(duration)" }
+        return knownDuration > 0 ? "已知录像 \(duration) · 部分时长未知" : "录像时长未知"
+    }
+
+    var resultText: String {
+        guard wins + losses > 0 else { return "胜负未知" }
+        let decided = "\(wins) 胜 \(losses) 负"
+        guard unknownResults > 0 else { return decided }
+        return "\(decided) · \(unknownResults) 场胜负未知"
+    }
+
     fileprivate mutating func include(_ session: ProfileCareerSessionRecord) {
         wins += session.wins
         losses += session.losses
@@ -86,28 +99,15 @@ struct ProfileTrainingSummaryCard: View {
                 Text("暂无本机完赛记录")
                     .foregroundStyle(ReferenceDesign.secondary)
             } else {
-                Text("\(period.matchCount) 场完赛 · \(durationText(period))")
+                Text("\(period.matchCount) 场完赛 · \(period.durationText)")
                     .foregroundStyle(ReferenceDesign.ink)
                     .monospacedDigit()
-                Text(resultText(period))
+                Text(period.resultText)
                     .foregroundStyle(ReferenceDesign.secondary)
                     .monospacedDigit()
             }
         }
         .font(.subheadline)
         .accessibilityElement(children: .combine)
-    }
-
-    private func durationText(_ period: ProfileTrainingPeriod) -> String {
-        let duration = ProfileCareerDurationFormatter.fullText(period.knownDuration)
-        guard period.hasUnknownDuration else { return "录像 \(duration)" }
-        return period.knownDuration > 0 ? "已知录像 \(duration) · 部分时长未知" : "录像时长未知"
-    }
-
-    private func resultText(_ period: ProfileTrainingPeriod) -> String {
-        guard period.wins + period.losses > 0 else { return "胜负未知" }
-        let decided = "\(period.wins) 胜 \(period.losses) 负"
-        guard period.unknownResults > 0 else { return decided }
-        return "\(decided) · \(period.unknownResults) 场胜负未知"
     }
 }

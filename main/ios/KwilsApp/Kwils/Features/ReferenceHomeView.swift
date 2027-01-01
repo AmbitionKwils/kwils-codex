@@ -37,6 +37,10 @@ struct ReferenceHomeView: View {
             VStack(alignment: .leading, spacing: 16) {
                 hero
                 cacheStatus
+                TodayTrainingSummaryCard(
+                    openProfile: openProfile,
+                    openRecord: { openRecord(Self.defaultCaptureContext) }
+                )
                 processingSummarySection
                 timelineSection
                 recentRecordingSection

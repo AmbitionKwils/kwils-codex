@@ -134,6 +134,7 @@
 		E5C0DE000000000000000017 /* ProfileCareerData.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5C0DE000000000000000018 /* ProfileCareerData.swift */; };
 		E5C0DE000000000000000019 /* ProfileCareerDataTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5C0DE00000000000000001A /* ProfileCareerDataTests.swift */; };
 		5E9E5DAA76F14BE6BA1B06FD /* ProfileTrainingSummary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 21AB19B7483F4BEB8EA2C1FF /* ProfileTrainingSummary.swift */; };
+		8A071E676F62479BA19E00FA /* TodayTrainingSummaryCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51FECD0B3CE449F99B5E011A /* TodayTrainingSummaryCard.swift */; };
 		E5C0DE000000000000000021 /* ProfileHonestEmptySupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5C0DE000000000000000022 /* ProfileHonestEmptySupport.swift */; };
 		4B33B32183FB4C5585F12001 /* ProfileLocalCacheService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B33B32183FB4C5585F12002 /* ProfileLocalCacheService.swift */; };
 		5CE071A278C34FAC902B0001 /* GearInventoryStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5CE071A278C34FAC902B0002 /* GearInventoryStore.swift */; };
@@ -307,6 +308,7 @@
 		E5C0DE000000000000000018 /* ProfileCareerData.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileCareerData.swift; sourceTree = "<group>"; };
 		E5C0DE00000000000000001A /* ProfileCareerDataTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileCareerDataTests.swift; sourceTree = "<group>"; };
 		21AB19B7483F4BEB8EA2C1FF /* ProfileTrainingSummary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileTrainingSummary.swift; sourceTree = "<group>"; };
+		51FECD0B3CE449F99B5E011A /* TodayTrainingSummaryCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodayTrainingSummaryCard.swift; sourceTree = "<group>"; };
 		E5C0DE000000000000000022 /* ProfileHonestEmptySupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileHonestEmptySupport.swift; sourceTree = "<group>"; };
 		4B33B32183FB4C5585F12002 /* ProfileLocalCacheService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileLocalCacheService.swift; sourceTree = "<group>"; };
 		5CE071A278C34FAC902B0002 /* GearInventoryStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GearInventoryStore.swift; sourceTree = "<group>"; };
@@ -422,6 +424,7 @@
 				D02600000000000000000010 /* CommunityPostComposerSupport.swift */,
 				EE6121F53493964F8F6EAF19 /* ReferenceDesignComponents.swift */,
 				C22F42E2E6D3AF44291A6AF7 /* ReferenceHomeView.swift */,
+				51FECD0B3CE449F99B5E011A /* TodayTrainingSummaryCard.swift */,
 				40D31687D6394EC9941B28B2 /* RecordingHelpView.swift */,
 				4881C21916AEB614E13A76CA /* ReferenceProfileView.swift */,
 				70AC126AEC04EAC2DA8E7FBF /* SharedComponents.swift */,
@@ -858,6 +861,7 @@
 				D0260000000000000000000F /* CommunityPostComposerSupport.swift in Sources */,
 				3B75D50D54254B42B91F8381 /* ReferenceDesignComponents.swift in Sources */,
 				9100DD345EC93851C93868B4 /* ReferenceHomeView.swift in Sources */,
+				8A071E676F62479BA19E00FA /* TodayTrainingSummaryCard.swift in Sources */,
 				73F4AC41B3824EB783745DC3 /* RecordingHelpView.swift in Sources */,
 				88A74E3892637375F26EB4B2 /* ReferenceProfileView.swift in Sources */,
 				B3E06708497945ADE2F63808 /* RemoteCaptureSynchronization.swift in Sources */,
