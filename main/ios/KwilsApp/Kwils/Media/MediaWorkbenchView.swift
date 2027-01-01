@@ -818,11 +818,12 @@ struct AssetDetailView: View {
         guard !Task.isCancelled else { return }
         switch outcome {
         case .loaded(let analysis, _):
-            let timeline = ReplayScoreTimelineBuilder.build(from: analysis)
-            let statistics = ReplayRallyStatistics.summarize(sessionID: analysis.sessionId, events: analysis.events)
+            let events = analysis.replayEvents(for: asset.sessionID)
+            let timeline = ReplayScoreTimelineBuilder.build(from: events)
+            let statistics = ReplayRallyStatistics.summarize(sessionID: analysis.sessionId, events: events)
             scoreTimelineState = .loaded(timeline)
             rallyListState = .loaded(
-                ReplayRallyListBuilder.build(from: timeline, events: analysis.events, statistics: statistics)
+                ReplayRallyListBuilder.build(from: timeline, events: events, statistics: statistics)
             )
             rallyStatisticsState = .loaded(statistics)
         case .missing:

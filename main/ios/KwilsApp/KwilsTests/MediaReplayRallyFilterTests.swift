@@ -618,6 +618,53 @@ final class MediaReplayRallyFilterTests: XCTestCase {
         XCTAssertEqual(longRallyIDs, [p1.eventId, p3.eventId])
     }
 
+    func testCandidateWindowUsesInferredStartAndKeepsConfirmedScore() throws {
+        let sessionID = UUID()
+        var engine = BWFScoreEngine()
+        var events = [
+            SessionEvent(sessionId: sessionID, timestamp: .init(seconds: 13), type: .rallyEnded,
+                         source: .system, metadata: ["candidate": "true"]),
+            SessionEvent(sessionId: sessionID, timestamp: .init(seconds: 2.25), type: .rallyStarted,
+                         source: .system, metadata: ["candidate": "true"])
+        ]
+        _ = try record(.away, in: &engine, sessionID: sessionID, at: 15, into: &events)
+        let list = ReplayRallyListBuilder.build(from: events)
+        let rally = try XCTUnwrap(list.rallies.first)
+        XCTAssertFalse(list.usesExactRallyWindows)
+        XCTAssertEqual(rally.durationSource, .candidateWindow)
+        XCTAssertEqual(rally.playbackSeekSeconds, 2.25)
+        XCTAssertEqual(rally.durationSeconds, 10.75)
+        XCTAssertEqual(rally.scoreAfter, BWFGameScore(home: 0, away: 1))
+        XCTAssertTrue(rally.accessibilityLabelText.contains("AI 推断 · 测试版"))
+    }
+
+    func testForeignEventsCannotSupplyRallyOrAnchorForFirstPoint() throws {
+        let sessionID = UUID()
+        let foreignID = UUID()
+        var foreignEngine = BWFScoreEngine()
+        var events = [
+            SessionEvent(sessionId: foreignID, timestamp: .init(seconds: 2), type: .rallyStarted, source: .system),
+            SessionEvent(sessionId: foreignID, timestamp: .init(seconds: 8), type: .rallyEnded, source: .system)
+        ]
+        _ = try record(.away, in: &foreignEngine, sessionID: foreignID, at: 9, into: &events)
+        let empty = ReplayRallyListBuilder.build(from: makeAnalysis(sessionID: sessionID, events: events))
+        XCTAssertTrue(empty.isEmpty)
+        XCTAssertNil(empty.activeRally(at: 9))
+
+        var engine = BWFScoreEngine()
+        _ = try record(.home, in: &engine, sessionID: sessionID, at: 16, into: &events)
+        let analysis = makeAnalysis(sessionID: sessionID, events: events)
+        XCTAssertTrue(analysis.replayEvents(for: foreignID).isEmpty)
+        let list = ReplayRallyListBuilder.build(from: analysis)
+        XCTAssertEqual(list.rallies.count, 1)
+        let rally = try XCTUnwrap(list.rallies.first)
+        XCTAssertNil(rally.startTime)
+        XCTAssertNil(rally.durationSeconds)
+        XCTAssertEqual(rally.playbackSeekSeconds, 16)
+        XCTAssertTrue(rally.seekLabel.contains("记分"))
+        XCTAssertTrue(rally.durationText.contains("时长未知"))
+    }
+
     // MARK: - 6. Active Rally Lookup & Chinese Duration Formatting
 
     func testActiveRallyLookupAndChineseDurationFormatting() throws {
@@ -696,7 +743,16 @@ final class MediaReplayRallyFilterTests: XCTestCase {
         XCTAssertEqual(rallyList.filteredRallies(filter: .longRallies).count, 2)
 
         let targetLongRally = try XCTUnwrap(rallyList.rallies.first { $0.id == longHome.eventId })
+        populatedModel.loopA = 10
+        populatedModel.loopB = 19
         populatedModel.jumpToRally(targetLongRally)
+        XCTAssertNil(populatedModel.loopA)
+        XCTAssertNil(populatedModel.loopB)
+        populatedModel.loopA = 19
+        populatedModel.loopB = 47
+        populatedModel.jumpToRally(targetLongRally)
+        XCTAssertEqual(populatedModel.loopA, 19)
+        XCTAssertEqual(populatedModel.loopB, 47)
         // Jumps to rally start anchor (t=19s) so the user watches the entire 28s rally
         XCTAssertEqual(populatedModel.current, 19, accuracy: 0.001)
         XCTAssertEqual(populatedModel.activeRally?.id, longHome.eventId)
