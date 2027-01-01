@@ -1766,6 +1766,7 @@ struct ReferenceCommunityView: View {
     @State var selectedCategory: CommunityCategoryTab = .all
     @State var showComposer = false
     @State var showSearch = false
+    @State private var showLocalGear = false
     @State var selectedDetail: ReferenceCommunityDetailSelection?
     @State var feedModel = CommunityFeedViewModel()
     @State var videoCoordinator = FeedVideoCoordinator()
@@ -1783,13 +1784,18 @@ struct ReferenceCommunityView: View {
     var body: some View {
         VStack(spacing: 0) {
             if !store.isAuthenticated {
-                networkState(
-                    icon: "person.crop.circle.badge.exclamationmark",
-                    title: "登录后查看真实社区",
-                    message: "Community 只显示联网内容，不会用离线种子伪装实时动态。",
-                    button: "去登录",
-                    action: { store.requestAuthentication("登录后即可浏览 Kwils 社区。") }
-                )
+                VStack {
+                    networkState(
+                        icon: "person.crop.circle.badge.exclamationmark",
+                        title: "登录后查看真实社区",
+                        message: "Community 只显示联网内容，不会用离线种子伪装实时动态。",
+                        button: "去登录",
+                        action: { store.requestAuthentication("登录后即可浏览 Kwils 社区。") }
+                    )
+                    Button("我的装备") { showLocalGear = true }
+                        .buttonStyle(.bordered)
+                        .tint(Brand.textPrimary)
+                }
             } else {
                 content
             }
@@ -1800,6 +1806,22 @@ struct ReferenceCommunityView: View {
             ReferenceCommunityPublishFlow { post in
                 feedModel.prepend(post)
                 Task { await feedModel.reload(tab: .recommend) }
+            }
+        }
+        .sheet(isPresented: $showLocalGear) {
+            NavigationStack {
+                ScrollView {
+                    GearView()
+                        .padding(16)
+                }
+                .background(Brand.background)
+                .navigationTitle("装备")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("完成") { showLocalGear = false }
+                    }
+                }
             }
         }
         .sheet(isPresented: $showSearch) {
@@ -1850,6 +1872,7 @@ struct ReferenceCommunityView: View {
                 VStack(alignment: .leading, spacing: 16) {
                     header
                     categoryTabs
+                    if selectedCategory == .equipment { GearView() }
                     if !trendingTopics.isEmpty { trendingSection }
                     stateBanner
                     feedSection

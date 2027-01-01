@@ -134,8 +134,10 @@
 		E5C0DE000000000000000019 /* ProfileCareerDataTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5C0DE00000000000000001A /* ProfileCareerDataTests.swift */; };
 		E5C0DE000000000000000021 /* ProfileHonestEmptySupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5C0DE000000000000000022 /* ProfileHonestEmptySupport.swift */; };
 		4B33B32183FB4C5585F12001 /* ProfileLocalCacheService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B33B32183FB4C5585F12002 /* ProfileLocalCacheService.swift */; };
+		5CE071A278C34FAC902B0001 /* GearInventoryStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5CE071A278C34FAC902B0002 /* GearInventoryStore.swift */; };
 		E5C0DE000000000000000023 /* ProfileHonestEmptyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5C0DE000000000000000024 /* ProfileHonestEmptyTests.swift */; };
 		4B33B32183FB4C5585F12003 /* ProfileLocalCacheTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B33B32183FB4C5585F12004 /* ProfileLocalCacheTests.swift */; };
+		5CE071A278C34FAC902B0003 /* GearInventoryStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5CE071A278C34FAC902B0004 /* GearInventoryStoreTests.swift */; };
 		D53FD9A041C44F2683008DDB /* Phase4ContractTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 120C9BA4CDA517868F586D27 /* Phase4ContractTests.swift */; };
 		D58FF59698553D1E6BF533B8 /* SharedComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 70AC126AEC04EAC2DA8E7FBF /* SharedComponents.swift */; };
 		E063D5BEC91C90D3EB8D7AB9 /* RecordView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 260275F216E5FCD02C861660 /* RecordView.swift */; };
@@ -303,8 +305,10 @@
 		E5C0DE00000000000000001A /* ProfileCareerDataTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileCareerDataTests.swift; sourceTree = "<group>"; };
 		E5C0DE000000000000000022 /* ProfileHonestEmptySupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileHonestEmptySupport.swift; sourceTree = "<group>"; };
 		4B33B32183FB4C5585F12002 /* ProfileLocalCacheService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileLocalCacheService.swift; sourceTree = "<group>"; };
+		5CE071A278C34FAC902B0002 /* GearInventoryStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GearInventoryStore.swift; sourceTree = "<group>"; };
 		E5C0DE000000000000000024 /* ProfileHonestEmptyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileHonestEmptyTests.swift; sourceTree = "<group>"; };
 		4B33B32183FB4C5585F12004 /* ProfileLocalCacheTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileLocalCacheTests.swift; sourceTree = "<group>"; };
+		5CE071A278C34FAC902B0004 /* GearInventoryStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GearInventoryStoreTests.swift; sourceTree = "<group>"; };
 		D8CB65FB04276550E80316ED /* AppRoute.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppRoute.swift; sourceTree = "<group>"; };
 		DAFD49D62D8837090D60FB6E /* APIClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = APIClient.swift; sourceTree = "<group>"; };
 		DF521093C287F0C6211C11E4 /* ProcessingJob.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProcessingJob.swift; sourceTree = "<group>"; };
@@ -393,6 +397,7 @@
 				E5C0DE000000000000000018 /* ProfileCareerData.swift */,
 				E5C0DE000000000000000022 /* ProfileHonestEmptySupport.swift */,
 				4B33B32183FB4C5585F12002 /* ProfileLocalCacheService.swift */,
+				5CE071A278C34FAC902B0002 /* GearInventoryStore.swift */,
 				2EACC7E7E41E7AB90E70DEB7 /* ProfileView.swift */,
 				15E0355A562F563D90CA0868 /* RecordingReviewSheet.swift */,
 				F4A100160000000000000004 /* RecordFramingGuideView.swift */,
@@ -501,6 +506,7 @@
 				E5C0DE00000000000000001A /* ProfileCareerDataTests.swift */,
 				E5C0DE000000000000000024 /* ProfileHonestEmptyTests.swift */,
 				4B33B32183FB4C5585F12004 /* ProfileLocalCacheTests.swift */,
+				5CE071A278C34FAC902B0004 /* GearInventoryStoreTests.swift */,
 				8A9CCCEF38037BFD7F271D3C /* ProfilePhase3Tests.swift */,
 				F4A100160000000000000006 /* RecordFramingGuideTests.swift */,
 				01D35BADC1A54334B2A07C94 /* RecordingIntegrityCheckerTests.swift */,
@@ -817,6 +823,7 @@
 				E5C0DE000000000000000017 /* ProfileCareerData.swift in Sources */,
 				E5C0DE000000000000000021 /* ProfileHonestEmptySupport.swift in Sources */,
 				4B33B32183FB4C5585F12001 /* ProfileLocalCacheService.swift in Sources */,
+				5CE071A278C34FAC902B0001 /* GearInventoryStore.swift in Sources */,
 				47DA67863ECDF18F8370595B /* ProfilePhase3Infrastructure.swift in Sources */,
 				28580CFBA559B7941BA1C42B /* ProfileView.swift in Sources */,
 				F4A100160000000000000003 /* RecordFramingGuideView.swift in Sources */,
@@ -895,6 +902,7 @@
 				E5C0DE000000000000000019 /* ProfileCareerDataTests.swift in Sources */,
 				E5C0DE000000000000000023 /* ProfileHonestEmptyTests.swift in Sources */,
 				4B33B32183FB4C5585F12003 /* ProfileLocalCacheTests.swift in Sources */,
+				5CE071A278C34FAC902B0003 /* GearInventoryStoreTests.swift in Sources */,
 				0B083F054DEB02E8F034955F /* ProfilePhase3Tests.swift in Sources */,
 				F4A100160000000000000005 /* RecordFramingGuideTests.swift in Sources */,
 				0CD5D7E40ECBBDC51943EB46 /* RecordInfrastructureTests.swift in Sources */,
