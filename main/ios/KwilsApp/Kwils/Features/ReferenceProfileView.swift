@@ -484,7 +484,8 @@ struct ReferenceProfileView: View {
                 ProfileSettingsHubView(
                     openNotifications: openNotifications,
                     openRecord: openRecord,
-                    model: phase3
+                    model: phase3,
+                    cacheSummary: $cacheSummary
                 )
             }
         }
@@ -492,8 +493,8 @@ struct ReferenceProfileView: View {
         .task(id: careerRefreshToken) { await reloadLocalCareerSnapshot() }
         .onAppear {
             recordingPrefsSummary = .current()
-            Task { await refreshCacheSummary() }
         }
+        .task { await refreshCacheSummary() }
     }
 
     private var sportsDestinationView: some View {
@@ -974,7 +975,7 @@ struct ReferenceProfileView: View {
                     openPrivacy: { route = .privacyData },
                     openRecord: openRecord,
                     recordingSummaryText: recordingPrefsSummary.rowSummaryText,
-                    cacheSummaryText: cacheSummary.map { ProfileLocalCacheService.formatBytes($0.totalPurgeableBytes) },
+                    cacheSummary: $cacheSummary,
                     model: phase3
                 )
             }
@@ -1059,7 +1060,7 @@ private struct ProfileSettingsList: View {
     let openPrivacy: (() -> Void)?
     let openRecord: (() -> Void)?
     let recordingSummaryText: String?
-    let cacheSummaryText: String?
+    @Binding var cacheSummary: ProfileLocalCacheSummary?
     let model: ProfilePhase3ViewModel
 
     init(
@@ -1067,14 +1068,14 @@ private struct ProfileSettingsList: View {
         openPrivacy: (() -> Void)? = nil,
         openRecord: (() -> Void)? = nil,
         recordingSummaryText: String? = nil,
-        cacheSummaryText: String? = nil,
+        cacheSummary: Binding<ProfileLocalCacheSummary?>,
         model: ProfilePhase3ViewModel
     ) {
         self.openNotifications = openNotifications
         self.openPrivacy = openPrivacy
         self.openRecord = openRecord
         self.recordingSummaryText = recordingSummaryText
-        self.cacheSummaryText = cacheSummaryText
+        _cacheSummary = cacheSummary
         self.model = model
     }
 
@@ -1123,9 +1124,13 @@ private struct ProfileSettingsList: View {
         .buttonStyle(.plain)
 
         NavigationLink {
-            ProfileSettingsDetailView(kind: .cache, openRecord: openRecord)
+            ProfileSettingsDetailView(kind: .cache, cacheSummary: $cacheSummary)
         } label: {
-            row(icon: "trash", title: "缓存", value: cacheSummaryText)
+            row(
+                icon: "trash",
+                title: "缓存",
+                value: cacheSummary.map { ProfileLocalCacheService.formatBytes($0.totalPurgeableBytes) } ?? "正在计算…"
+            )
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("kwils.profile.settings.cache")
@@ -1825,7 +1830,7 @@ private struct ProfileSettingsHubView: View {
     let openNotifications: () -> Void
     let openRecord: () -> Void
     let model: ProfilePhase3ViewModel
-    @State private var cacheSummary: ProfileLocalCacheSummary?
+    @Binding var cacheSummary: ProfileLocalCacheSummary?
     @State private var recordingPrefsSummary: ProfileRecordingPreferencesSummary = .current()
 
     var body: some View {
@@ -1836,7 +1841,7 @@ private struct ProfileSettingsHubView: View {
                         openNotifications: openNotifications,
                         openRecord: openRecord,
                         recordingSummaryText: recordingPrefsSummary.rowSummaryText,
-                        cacheSummaryText: cacheSummary.map { ProfileLocalCacheService.formatBytes($0.totalPurgeableBytes) },
+                        cacheSummary: $cacheSummary,
                         model: model
                     )
                 }
@@ -1850,13 +1855,6 @@ private struct ProfileSettingsHubView: View {
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             recordingPrefsSummary = .current()
-            Task {
-                let scanned = await Task.detached(priority: .utility) {
-                    ProfileLocalCacheService().scan()
-                }.value
-                guard !Task.isCancelled else { return }
-                cacheSummary = scanned
-            }
         }
     }
 }
@@ -1869,7 +1867,7 @@ private struct ProfileSettingsDetailView: View {
     var openRecord: (() -> Void)? = nil
 
     @State private var framingPreferences: CaptureFramingGuidePreferences = CaptureFramingGuidePreferencesStore().load()
-    @State private var cacheSummary: ProfileLocalCacheSummary?
+    @Binding var cacheSummary: ProfileLocalCacheSummary?
     @State private var isCacheLoading = false
     @State private var isClearingCache = false
     @State private var showClearCacheConfirm = false
@@ -1878,6 +1876,16 @@ private struct ProfileSettingsDetailView: View {
 
     private let framingStore = CaptureFramingGuidePreferencesStore()
     private let cacheService = ProfileLocalCacheService()
+
+    init(
+        kind: ProfileSettingKind,
+        openRecord: (() -> Void)? = nil,
+        cacheSummary: Binding<ProfileLocalCacheSummary?> = .constant(nil)
+    ) {
+        self.kind = kind
+        self.openRecord = openRecord
+        _cacheSummary = cacheSummary
+    }
 
     private var identity: ProfileIdentitySnapshot { .resolve(store: store) }
     private var cloud: ProfileCloudSnapshot { .resolve(store: store) }
@@ -1942,7 +1950,7 @@ private struct ProfileSettingsDetailView: View {
             }
             Button("取消", role: .cancel) {}
         } message: {
-            Text("仅清理社区图片、网络请求缓存和临时文件。本地录像原片、记分分析与导出文件不会被删除。")
+            Text("将清理可重建的社区图片和网络缓存，保留录像、文档、数据库和导出文件。")
         }
     }
 
@@ -2058,7 +2066,7 @@ private struct ProfileSettingsDetailView: View {
     }
 
     private var cacheBody: some View {
-        let summary = cacheSummary ?? .empty
+        let canClear = cacheSummary?.canClear == true
         let isBusy = isCacheLoading || isClearingCache
 
         return VStack(alignment: .leading, spacing: 14) {
@@ -2068,16 +2076,16 @@ private struct ProfileSettingsDetailView: View {
                 } label: {
                     Text(isClearingCache ? "正在清理…" : "清理可释放缓存")
                         .font(.subheadline.weight(.bold))
-                        .foregroundStyle(summary.canClear && !isBusy ? ReferenceDesign.ink : ReferenceDesign.secondary)
+                        .foregroundStyle(canClear && !isBusy ? ReferenceDesign.ink : ReferenceDesign.secondary)
                         .frame(maxWidth: .infinity)
                         .frame(height: 44)
                         .background(
-                            summary.canClear && !isBusy ? ReferenceDesign.lime : ReferenceDesign.canvas,
+                            canClear && !isBusy ? ReferenceDesign.lime : ReferenceDesign.canvas,
                             in: RoundedRectangle(cornerRadius: 13)
                         )
                 }
                 .buttonStyle(.plain)
-                .disabled(!summary.canClear || isBusy)
+                .disabled(!canClear || isBusy)
                 .accessibilityIdentifier("kwils.profile.settings.cache.clear")
 
                 Button {
@@ -2102,12 +2110,12 @@ private struct ProfileSettingsDetailView: View {
                             .font(.subheadline.weight(.bold))
                             .foregroundStyle(ReferenceDesign.ink)
                         Spacer()
-                        if isCacheLoading && cacheSummary == nil {
-                            ProgressView()
-                        } else {
-                            Text(ProfileLocalCacheService.formatBytes(summary.totalPurgeableBytes))
+                        if let cacheSummary {
+                            Text(ProfileLocalCacheService.formatBytes(cacheSummary.totalPurgeableBytes))
                                 .font(.title2.weight(.bold))
                                 .foregroundStyle(ReferenceDesign.ink)
+                        } else {
+                            ProgressView()
                         }
                     }
 
@@ -2118,43 +2126,15 @@ private struct ProfileSettingsDetailView: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
 
-                    Divider()
-
-                    ForEach(summary.items) { item in
-                        VStack(alignment: .leading, spacing: 3) {
-                            HStack {
-                                Text(item.category.title)
-                                    .font(.footnote.weight(.semibold))
-                                    .foregroundStyle(ReferenceDesign.ink)
-                                Spacer()
-                                Text(ProfileLocalCacheService.formatBytes(item.bytes))
-                                    .font(.footnote.monospacedDigit().weight(.bold))
-                                    .foregroundStyle(ReferenceDesign.ink)
-                            }
-                            Text("\(item.category.subtitle) · \(item.fileCount) 项")
-                                .font(.caption2)
-                                .foregroundStyle(ReferenceDesign.secondary)
-                        }
+                    if let cacheSummary {
+                        Divider()
+                        detailRow("社区图片缓存", ProfileLocalCacheService.formatBytes(cacheSummary.communityImageBytes))
+                        detailRow("网络响应缓存", ProfileLocalCacheService.formatBytes(cacheSummary.networkResponseBytes))
                     }
-                }
-                .padding(16)
-            }
 
-            ReferenceCard {
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        Label("受保护的本地录像与分析", systemImage: "lock.shield")
-                            .font(.subheadline.weight(.bold))
-                            .foregroundStyle(ReferenceDesign.ink)
-                        Spacer()
-                        Text(ProfileLocalCacheService.formatBytes(summary.protectedMediaBytes))
-                            .font(.footnote.monospacedDigit().weight(.bold))
-                            .foregroundStyle(ReferenceDesign.secondary)
-                    }
-                    Text("Application Support 下的 KwilsMedia、Sessions（原片与记分分析）和 KwilsMediaExports 不会计入可清理缓存，也不会被删除。")
-                        .font(.caption2)
+                    Label("保留本地录像、记分分析、文档、数据库和导出文件", systemImage: "lock.shield")
+                        .font(.caption)
                         .foregroundStyle(ReferenceDesign.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(16)
             }
@@ -2170,13 +2150,19 @@ private struct ProfileSettingsDetailView: View {
 
         return VStack(alignment: .leading, spacing: 14) {
             ProfileHonestEmptyCard(kind: .helpFeedback) {
+                ShareLink(item: diagnostic.formattedText) {
+                    settingsPrimaryButtonLabel("分享基础诊断信息")
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("kwils.profile.settings.feedback.share")
+
                 Button {
                     let copied = ProfilePasteboardHelper.copy(diagnostic.formattedText)
                     diagnosticCopyMessage = copied
                         ? "已复制基础诊断信息（不含账号密码或令牌）。"
                         : "当前平台暂不支持剪贴板复制。"
                 } label: {
-                    settingsPrimaryButtonLabel("复制基础诊断信息")
+                    settingsSecondaryButtonLabel("复制基础诊断信息")
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("kwils.profile.settings.feedback.copy")
@@ -2223,19 +2209,22 @@ private struct ProfileSettingsDetailView: View {
 
     @MainActor
     private func refreshCache() async {
+        guard !isCacheLoading, !isClearingCache else { return }
         isCacheLoading = true
+        defer { isCacheLoading = false }
         let service = cacheService
         let scanned = await Task.detached(priority: .utility) {
             service.scan()
         }.value
         guard !Task.isCancelled else { return }
         cacheSummary = scanned
-        isCacheLoading = false
     }
 
     @MainActor
     private func clearCache() async {
+        guard !isCacheLoading, !isClearingCache, cacheSummary?.canClear == true else { return }
         isClearingCache = true
+        defer { isClearingCache = false }
         cacheStatusMessage = nil
         let service = cacheService
         let result = await Task.detached(priority: .utility) {
@@ -2244,7 +2233,6 @@ private struct ProfileSettingsDetailView: View {
         guard !Task.isCancelled else { return }
         cacheSummary = result.updatedSummary
         cacheStatusMessage = result.statusMessage
-        isClearingCache = false
     }
 
     private func settingsPrimaryButtonLabel(_ title: String) -> some View {
