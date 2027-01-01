@@ -98,6 +98,19 @@ final class KwilsPlayerModel {
         hasPlayableSource = true
         let item = AVPlayerItem(url: url)
         player.replaceCurrentItem(with: item)
+        observePlayback()
+    }
+
+    private var rateObserver: NSKeyValueObservation?
+
+    func observePlayback() {
+        guard timeObserver == nil else { return }
+        rateObserver = player.observe(\.rate, options: [.initial, .new]) { [weak self] _, _ in
+            Task { @MainActor in
+                guard let self else { return }
+                self.isPlaying = self.player.rate != 0
+            }
+        }
         timeObserver = player.addPeriodicTimeObserver(
             forInterval: CMTime(seconds: 0.2, preferredTimescale: 600), queue: .main
         ) { [weak self] time in
@@ -236,7 +249,9 @@ final class KwilsPlayerModel {
 
     func teardown() {
         if let timeObserver { player.removeTimeObserver(timeObserver); self.timeObserver = nil }
+        rateObserver = nil
         player.pause()
+        isPlaying = false
     }
 }
 
@@ -244,20 +259,24 @@ final class KwilsPlayerModel {
 
 private final class PlayerLayerUIView: UIView {
     override class var layerClass: AnyClass { AVPlayerLayer.self }
-    var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
+    var playerLayer: AVPlayerLayer? { layer as? AVPlayerLayer }
 }
 
 private struct PlayerSurface: UIViewRepresentable {
     let player: AVPlayer
+    let pip: ReplayPictureInPicture
     func makeUIView(context: Context) -> PlayerLayerUIView {
         let v = PlayerLayerUIView()
-        v.playerLayer.player = player
-        v.playerLayer.videoGravity = .resizeAspect
+        if let layer = v.playerLayer {
+            layer.player = player
+            layer.videoGravity = .resizeAspect
+            pip.attach(layer)
+        }
         v.backgroundColor = .black
         return v
     }
     func updateUIView(_ uiView: PlayerLayerUIView, context: Context) {
-        uiView.playerLayer.player = player
+        uiView.playerLayer?.player = player
     }
 }
 
@@ -266,6 +285,7 @@ private struct PlayerSurface: UIViewRepresentable {
 struct KwilsPlayerView: View {
     @Environment(MediaStore.self) private var media
     @State private var model: KwilsPlayerModel
+    @StateObject private var pip = ReplayPictureInPicture()
     @State private var showControls = true
     @State private var openEditor = false
 
@@ -295,7 +315,14 @@ struct KwilsPlayerView: View {
         .navigationTitle("Kwils 播放器")
         .navigationBarTitleDisplayMode(.inline)
         .task(id: model.asset.id) { await model.loadScoreTimeline() }
-        .onDisappear { model.teardown() }
+        .onAppear {
+            model.observePlayback()
+            pip.appear()
+        }
+        .onDisappear {
+            model.teardown()
+            pip.disappear()
+        }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button { openEditor = true } label: { Label("剪辑", systemImage: "slider.horizontal.below.rectangle") }
@@ -311,7 +338,7 @@ struct KwilsPlayerView: View {
         ZStack {
             Rectangle().fill(.black)
             if model.hasPlayableSource {
-                PlayerSurface(player: model.player)
+                PlayerSurface(player: model.player, pip: pip)
             } else {
                 VStack(spacing: 8) {
                     Image(systemName: "icloud.and.arrow.down").font(.largeTitle).foregroundStyle(.white.opacity(0.7))
@@ -411,6 +438,9 @@ struct KwilsPlayerView: View {
                     if model.sources.count > 1 { angleMenu }
                     Spacer()
                     pipButton
+                }
+                if let reason = pipReason {
+                    Text(reason).font(.caption).foregroundStyle(Brand.textSecondary)
                 }
                 abLoopRow
                 hitTimeline
@@ -538,17 +568,21 @@ struct KwilsPlayerView: View {
         } label: { pill("机位", "camera.on.rectangle") }
     }
 
-    /// 画中画:诚实标注「暂未开放」,不再显示一个点了没反应的假按钮。
-    /// 真实接入需要三件事同时到位,缺任何一件都会变成另一种假功能
-    /// (能进 PiP 但一退后台画面就停):
-    ///   1) 把 PlayerSurface 的 AVPlayerLayer 交给 AVPictureInPictureController 并接 delegate;
-    ///   2) 全局 AVAudioSession 切 .playback(会影响录制链路的音频会话,需连带回归 Capture);
-    ///   3) Info-{Debug,Release}.plist 增加 UIBackgroundModes=audio 能力(改变上架审核面)。
-    /// 模拟器不支持 PiP,以上只能真机人工验证;验证通过前保持此诚实占位。
+    private var pipReason: String? {
+        if case .unavailable(let reason) = pip.state(hasSource: model.hasPlayableSource) {
+            return reason
+        }
+        return pip.message
+    }
+
     private var pipButton: some View {
-        pill("画中画 · 暂未开放", "pip.enter")
-            .opacity(0.45)
-            .accessibilityLabel("画中画功能暂未开放")
+        let state = pip.state(hasSource: model.hasPlayableSource)
+        return Button { pip.toggle() } label: {
+            pill(state.title, state == .active ? "pip.exit" : "pip.enter")
+        }
+        .disabled(!state.enabled)
+        .opacity(state.enabled ? 1 : 0.5)
+        .accessibilityHint(pipReason ?? "")
     }
 
     private var abLoopRow: some View {
