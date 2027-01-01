@@ -1,7 +1,5 @@
 import Foundation
 
-/// Pure Arena logic. Production callers must keep this behind the existing
-/// "即将开放" state until real Arena data is connected.
 enum ArenaLevelRecommendationError: Error, Equatable {
     case invalidSelfAssessment
     case invalidMatchLevel(index: Int)

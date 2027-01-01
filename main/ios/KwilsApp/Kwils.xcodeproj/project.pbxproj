@@ -97,6 +97,7 @@
 		E7A000000000000000000001 /* ArenaLevelRecommendation.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7A000000000000000000002 /* ArenaLevelRecommendation.swift */; };
 		E7A000000000000000000003 /* ArenaLevelRecommendationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7A000000000000000000004 /* ArenaLevelRecommendationTests.swift */; };
 		29E0A1C8BAEE4C538F972AC1 /* ArenaLevelMatchingSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 29E0A1C8BAEE4C538F972AC2 /* ArenaLevelMatchingSection.swift */; };
+		C90B64F4AC8343E8A373DAEF /* ArenaLevelLocalHistory.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDA31FE44FD547E5A23DB3EF /* ArenaLevelLocalHistory.swift */; };
 		B997F466B8E1154C54CA08AF /* CapturePreflightService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 691245A803FB374C72D04C6E /* CapturePreflightService.swift */; };
 		BAB71E8D72A93C365711F446 /* AIReviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9AD0EB0F988D2BD2D7731F84 /* AIReviewView.swift */; };
 		BDDFCA70F4ABB3B318641974 /* MediaPipeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E3A886DC89114D36B55C092 /* MediaPipeline.swift */; };
@@ -185,6 +186,7 @@
 		E7A000000000000000000002 /* ArenaLevelRecommendation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArenaLevelRecommendation.swift; sourceTree = "<group>"; };
 		E7A000000000000000000004 /* ArenaLevelRecommendationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArenaLevelRecommendationTests.swift; sourceTree = "<group>"; };
 		29E0A1C8BAEE4C538F972AC2 /* ArenaLevelMatchingSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArenaLevelMatchingSection.swift; sourceTree = "<group>"; };
+		DDA31FE44FD547E5A23DB3EF /* ArenaLevelLocalHistory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArenaLevelLocalHistory.swift; sourceTree = "<group>"; };
 		21212CC48FB117158B42E846 /* SessionEvent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionEvent.swift; sourceTree = "<group>"; };
 		23FA68642685D9C38A3ED47B /* Info-Debug.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = "Info-Debug.plist"; sourceTree = "<group>"; };
 		25A9E36C203AA77388EBD45B /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
@@ -367,6 +369,7 @@
 			children = (
 				E7A000000000000000000002 /* ArenaLevelRecommendation.swift */,
 				29E0A1C8BAEE4C538F972AC2 /* ArenaLevelMatchingSection.swift */,
+				DDA31FE44FD547E5A23DB3EF /* ArenaLevelLocalHistory.swift */,
 				586CE2D01D38A1387ABB592D /* AIActionButtons.swift */,
 				9AD0EB0F988D2BD2D7731F84 /* AIReviewView.swift */,
 				CF49B0F422F285CCFF179C28 /* AIViewModels.swift */,
@@ -818,6 +821,7 @@
 				B5F0B6AF5099FBF565BA468E /* ReferenceArenaView.swift in Sources */,
 				E7A000000000000000000001 /* ArenaLevelRecommendation.swift in Sources */,
 				29E0A1C8BAEE4C538F972AC1 /* ArenaLevelMatchingSection.swift in Sources */,
+				C90B64F4AC8343E8A373DAEF /* ArenaLevelLocalHistory.swift in Sources */,
 				1831DAE741B7769B1B45AB40 /* ReferenceCaptureView.swift in Sources */,
 				CDB87630E7BDDB760C4A0907 /* ReferenceCommunityView.swift in Sources */,
 				D02600000000000000000001 /* CommunityFeedComponents.swift in Sources */,
