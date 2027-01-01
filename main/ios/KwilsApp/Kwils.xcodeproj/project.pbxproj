@@ -71,6 +71,7 @@
 		8F45A8F6336FD5EB61E79778 /* ProcessingJob.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF521093C287F0C6211C11E4 /* ProcessingJob.swift */; };
 		8F51913C7E8FF6289DCAFDC9 /* ProfessionalCaptureView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D54C2AD41A30ABD3737B38C /* ProfessionalCaptureView.swift */; };
 		9100DD345EC93851C93868B4 /* ReferenceHomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C22F42E2E6D3AF44291A6AF7 /* ReferenceHomeView.swift */; };
+		73F4AC41B3824EB783745DC3 /* RecordingHelpView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 40D31687D6394EC9941B28B2 /* RecordingHelpView.swift */; };
 		95F6B7AFE4A1B057B83CE719 /* AIActionButtons.swift in Sources */ = {isa = PBXBuildFile; fileRef = 586CE2D01D38A1387ABB592D /* AIActionButtons.swift */; };
 		97DDC401C32676150AF18467 /* RecordingSessionManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9FEE56CB8C3928014EA4F64D /* RecordingSessionManager.swift */; };
 		01D35BADC1A54334B2A07C91 /* RecordingIntegrityChecker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 01D35BADC1A54334B2A07C92 /* RecordingIntegrityChecker.swift */; };
@@ -264,6 +265,7 @@
 		BD93DF5E049BD0B3C3DC914E /* ShareDraftDetailSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareDraftDetailSheet.swift; sourceTree = "<group>"; };
 		C1BFC57340F7BB95F8E1F7E4 /* KwilsUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = KwilsUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		C22F42E2E6D3AF44291A6AF7 /* ReferenceHomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReferenceHomeView.swift; sourceTree = "<group>"; };
+		40D31687D6394EC9941B28B2 /* RecordingHelpView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingHelpView.swift; sourceTree = "<group>"; };
 		C486B80B91D98997DAF1FAF0 /* KwilsEditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KwilsEditorView.swift; sourceTree = "<group>"; };
 		CA07F473ED84CF7E011D5F79 /* BackendInfrastructure.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackendInfrastructure.swift; sourceTree = "<group>"; };
 		CD2C1AFAC7006DAA2C77BCAF /* AIService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIService.swift; sourceTree = "<group>"; };
@@ -391,6 +393,7 @@
 				D0260000000000000000000A /* CommunityHeaderComponents.swift */,
 				EE6121F53493964F8F6EAF19 /* ReferenceDesignComponents.swift */,
 				C22F42E2E6D3AF44291A6AF7 /* ReferenceHomeView.swift */,
+				40D31687D6394EC9941B28B2 /* RecordingHelpView.swift */,
 				4881C21916AEB614E13A76CA /* ReferenceProfileView.swift */,
 				70AC126AEC04EAC2DA8E7FBF /* SharedComponents.swift */,
 				BD93DF5E049BD0B3C3DC914E /* ShareDraftDetailSheet.swift */,
@@ -814,6 +817,7 @@
 				D02600000000000000000009 /* CommunityHeaderComponents.swift in Sources */,
 				3B75D50D54254B42B91F8381 /* ReferenceDesignComponents.swift in Sources */,
 				9100DD345EC93851C93868B4 /* ReferenceHomeView.swift in Sources */,
+				73F4AC41B3824EB783745DC3 /* RecordingHelpView.swift in Sources */,
 				88A74E3892637375F26EB4B2 /* ReferenceProfileView.swift in Sources */,
 				B3E06708497945ADE2F63808 /* RemoteCaptureSynchronization.swift in Sources */,
 				D4B000000000000000000001 /* ReplayRallyList.swift in Sources */,
