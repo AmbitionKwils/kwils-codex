@@ -307,7 +307,7 @@ final class RecordingEngine {
         recorder.stopRecording()
     }
 
-    static func availableFreeSpaceBytes() -> Int64? {
+    nonisolated static func availableFreeSpaceBytes() -> Int64? {
         guard
             let supportURL = try? FileManager.default.url(
                 for: .applicationSupportDirectory,
