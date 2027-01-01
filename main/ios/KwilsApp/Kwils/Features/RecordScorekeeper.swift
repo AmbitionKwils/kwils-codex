@@ -516,6 +516,14 @@ struct RecordScorePresentation: Equatable, Hashable, Sendable {
 enum RecordScoreConfirmation: Identifiable, Equatable, Sendable {
     case startNextGame(completedGame: Int, completedScore: String, nextGame: Int, nextServerName: String)
     case finishMatch(currentScoreline: String)
+    case recordMatchLevel
+
+    var offersMatchLevel: Bool {
+        switch self {
+        case .finishMatch, .recordMatchLevel: return true
+        default: return false
+        }
+    }
     case startNewMatch(pendingConfiguration: BWFMatchConfiguration?)
 
     var id: String {
@@ -524,6 +532,8 @@ enum RecordScoreConfirmation: Identifiable, Equatable, Sendable {
             return "next-game-\(completed)-\(next)"
         case .finishMatch:
             return "finish-match"
+        case .recordMatchLevel:
+            return "record-match-level"
         case .startNewMatch(let config):
             if let config {
                 return "new-match-\(config.discipline.rawValue)-\(config.scoringPreset.rawValue)-\(config.gamesToWin)"
@@ -538,6 +548,8 @@ enum RecordScoreConfirmation: Identifiable, Equatable, Sendable {
             return "确认开启第 \(nextGame) 局？"
         case .finishMatch:
             return "确认结束本场记分？"
+        case .recordMatchLevel:
+            return "已完赛 · 记录本场水平？"
         case .startNewMatch(let config):
             return config == nil ? "确认新开一场记分？" : "确认切换赛制并新开一场？"
         }
@@ -548,7 +560,9 @@ enum RecordScoreConfirmation: Identifiable, Equatable, Sendable {
         case .startNextGame(let completedGame, let completedScore, let nextGame, let nextServerName):
             return "第 \(completedGame) 局比分 \(completedScore) 将归档。第 \(nextGame) 局小分重置为 0-0，按 BWF 规则交换场地并由\(nextServerName)从右发球区先发球。"
         case .finishMatch(let currentScoreline):
-            return "当前比分（\(currentScoreline)）将锁定为本场完赛成绩，避免后续误触加分；仍可通过撤销或继续记分恢复。"
+            return "当前比分（\(currentScoreline)）。选择本场水平或跳过即可确认完赛，仍可撤销或继续记分。"
+        case .recordMatchLevel:
+            return "根据本场对抗选择水平，用于 Arena 约球推荐。跳过则保留未知。"
         case .startNewMatch(let config):
             if let config {
                 let disciplineText = config.discipline == .singles ? "单打" : "双打"
@@ -563,7 +577,9 @@ enum RecordScoreConfirmation: Identifiable, Equatable, Sendable {
         case .startNextGame(_, _, let nextGame, _):
             return "开启第 \(nextGame) 局"
         case .finishMatch:
-            return "确认完赛"
+            return "确认完赛并跳过水平"
+        case .recordMatchLevel:
+            return "跳过"
         case .startNewMatch(let config):
             return config == nil ? "新开一场" : "切换并新开"
         }
@@ -575,7 +591,7 @@ enum RecordScoreConfirmation: Identifiable, Equatable, Sendable {
 
     var isDestructive: Bool {
         switch self {
-        case .startNextGame, .finishMatch:
+        case .startNextGame, .finishMatch, .recordMatchLevel:
             return false
         case .startNewMatch:
             return true
@@ -824,7 +840,9 @@ enum RecordScoreSessionEventMerger {
         var sessionEndedEvents: [SessionEvent] = []
         var bodyEvents: [SessionEvent] = []
 
-        for event in existing where seenIDs.insert(event.eventId).inserted {
+        // 完赛补录及恢复记分会更新同一事件，最终记分优先于旧检查点。
+        let scoreIDs = Set(scoreEvents.map(\.eventId))
+        for event in existing where !scoreIDs.contains(event.eventId) && seenIDs.insert(event.eventId).inserted {
             switch event.type {
             case .sessionStarted:
                 sessionStartedEvents.append(event)
@@ -899,6 +917,7 @@ final class RecordScoreViewModel: ObservableObject {
     var onSessionEventsUpdated: ((UUID, [SessionEvent], String?, SessionTimelineTimestamp) -> Void)?
 
     private var engine: BWFScoreEngine
+    private var preSessionMatchLevel: Int?
     private var preSessionMutations: [BWFScoreMutation] = []
     private var pendingSessionBaselineSnapshot: BWFScoreSnapshot?
     private var archivedMatchScorelinesInSession: [String] = []
@@ -979,7 +998,10 @@ final class RecordScoreViewModel: ObservableObject {
             recordMutation(mutation, at: timestamp)
 
             switch mutation.snapshot.phase {
-            case .betweenGames, .matchCompleted:
+            case .matchCompleted:
+                pendingConfirmation = .recordMatchLevel
+                haptics.trigger(.milestoneSuccess)
+            case .betweenGames:
                 haptics.trigger(.milestoneSuccess)
             default:
                 haptics.trigger(.pointScored)
@@ -994,6 +1016,10 @@ final class RecordScoreViewModel: ObservableObject {
 
     @discardableResult
     func undoLastPoint(fallbackElapsedSeconds: Int = 0) -> BWFScoreMutation? {
+        if pendingConfirmation == .recordMatchLevel { pendingConfirmation = nil }
+        if isManuallyCompleted || snapshot.matchWinner != nil {
+            updateCompletion(level: nil, manual: false)
+        }
         if isManuallyCompleted && !engine.canUndo {
             isManuallyCompleted = false
             rebuildPresentation()
@@ -1086,7 +1112,7 @@ final class RecordScoreViewModel: ObservableObject {
         haptics.trigger(.selectionChanged)
     }
 
-    func confirmPendingAction(fallbackElapsedSeconds: Int = 0) {
+    func confirmPendingAction(fallbackElapsedSeconds: Int = 0, matchLevel: Int? = nil) {
         guard let confirmation = pendingConfirmation else { return }
         pendingConfirmation = nil
 
@@ -1111,8 +1137,10 @@ final class RecordScoreViewModel: ObservableObject {
                 presentStatusNotice(error.localizedDescription)
             }
 
-        case .finishMatch:
-            isManuallyCompleted = true
+        case .finishMatch, .recordMatchLevel:
+            guard presentation.canFinishMatchManually || snapshot.matchWinner != nil else { return }
+            isManuallyCompleted = snapshot.matchWinner == nil
+            updateCompletion(level: matchLevel, manual: isManuallyCompleted)
             clearStatusNotice()
             rebuildPresentation()
             let timestamp = sessionClock.nextTimestamp(
@@ -1137,6 +1165,7 @@ final class RecordScoreViewModel: ObservableObject {
 
     func resumeManuallyCompletedMatch(fallbackElapsedSeconds: Int = 0) {
         guard isManuallyCompleted else { return }
+        updateCompletion(level: nil, manual: false)
         isManuallyCompleted = false
         rebuildPresentation()
         let timestamp = sessionClock.nextTimestamp(
@@ -1188,6 +1217,10 @@ final class RecordScoreViewModel: ObservableObject {
                 mutation.makeSessionEvent(sessionId: sessionID, source: .scorekeeper)
             }
             preSessionMutations = []
+            if isManuallyCompleted || snapshot.matchWinner != nil {
+                updateCompletion(level: preSessionMatchLevel, manual: isManuallyCompleted)
+                preSessionMatchLevel = nil
+            }
             notifyActiveSessionChannel(at: .zero)
         }
     }
@@ -1201,6 +1234,8 @@ final class RecordScoreViewModel: ObservableObject {
     }
 
     func finalizeRecordingSession() -> (events: [SessionEvent], scoreline: String?) {
+        pendingConfirmation = nil
+        preSessionMatchLevel = nil
         sessionClock.stop(at: uptimeProvider())
         let capturedEvents = emittedSessionEvents
         let capturedScoreline = resolvePersistedScoreline(for: capturedEvents)
@@ -1213,6 +1248,8 @@ final class RecordScoreViewModel: ObservableObject {
     }
 
     func abandonRecordingSession() {
+        pendingConfirmation = nil
+        preSessionMatchLevel = nil
         sessionClock.reset()
         activeSessionID = nil
         emittedSessionEvents = []
@@ -1223,10 +1260,30 @@ final class RecordScoreViewModel: ObservableObject {
 
     // MARK: Private Helpers
 
+    /// 标注最后一条生效记分，避免撤销事件被投影消解后丢失水平。
+    private func updateCompletion(level: Int?, manual: Bool) {
+        let validLevel = level.flatMap { BWFScoreEventMetadataKey.matchLevelRange.contains($0) ? $0 : nil }
+        guard activeSessionID != nil else {
+            preSessionMatchLevel = validLevel
+            return
+        }
+        guard let last = BWFScoreTimelineProjector.effectiveScoreEvents(from: emittedSessionEvents).last,
+              let index = emittedSessionEvents.lastIndex(where: { $0.eventId == last.eventId }) else { return }
+        let event = emittedSessionEvents[index]
+        var metadata = event.metadata
+        metadata[BWFScoreEventMetadataKey.matchLevel] = validLevel.map { String($0) }
+        metadata[BWFScoreEventMetadataKey.manuallyCompleted] = manual ? "true" : nil
+        emittedSessionEvents[index] = SessionEvent(
+            sessionId: event.sessionId, eventId: event.eventId, timestamp: event.timestamp,
+            type: event.type, source: event.source, confidence: event.confidence, metadata: metadata
+        )
+    }
+
     private func resetToFreshMatch(
         configuration: BWFMatchConfiguration,
         fallbackElapsedSeconds: Int
     ) {
+        preSessionMatchLevel = nil
         let hadScoredInCurrentMatch = snapshot.totalRallies > 0 || !snapshot.completedGames.isEmpty
         if activeSessionID != nil, hadScoredInCurrentMatch {
             archivedMatchScorelinesInSession.append(snapshot.formattedScoreline)
@@ -1409,14 +1466,23 @@ struct RecordScoreOverlayView: View {
             titleVisibility: .visible,
             presenting: viewModel.pendingConfirmation
         ) { confirmation in
+            if confirmation.offersMatchLevel {
+                ForEach(BWFScoreEventMetadataKey.matchLevelRange, id: \.self) { level in
+                    Button("本场 \(level) 级") {
+                        viewModel.confirmPendingAction(fallbackElapsedSeconds: elapsedSeconds, matchLevel: level)
+                    }
+                }
+            }
             Button(
                 confirmation.confirmButtonTitle,
                 role: confirmation.isDestructive ? .destructive : nil
             ) {
                 viewModel.confirmPendingAction(fallbackElapsedSeconds: elapsedSeconds)
             }
-            Button(confirmation.cancelButtonTitle, role: .cancel) {
-                viewModel.cancelPendingAction()
+            if confirmation != .recordMatchLevel {
+                Button(confirmation.cancelButtonTitle, role: .cancel) {
+                    viewModel.cancelPendingAction()
+                }
             }
         } message: { confirmation in
             Text(confirmation.message)

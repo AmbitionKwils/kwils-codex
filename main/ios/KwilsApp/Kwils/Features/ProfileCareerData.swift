@@ -634,6 +634,21 @@ enum ProfileCareerAggregator {
         }
     }
 
+    /// 提前完赛可以记录水平，但不改变生涯胜负统计。
+    static func completedMatchLevels(from events: [SessionEvent]) -> [Int?] {
+        let effective = BWFScoreTimelineProjector.effectiveScoreEvents(from: events)
+        var levels: [Int?] = []
+        for segment in splitActiveMatchSegments(from: effective) {
+            guard let last = segment.last else { continue }
+            let decided = last.matchPhase == "match_completed"
+                && resolveMatchWinner(for: last, resolvedGames: resolveCompletedGames(for: last)) != nil
+            if decided || last.manuallyCompleted == true {
+                levels.append(last.matchLevel)
+            }
+        }
+        return levels
+    }
+
     private static func splitActiveMatchSegments(
         from effectiveEvents: [BWFParsedScoreEvent]
     ) -> [[BWFParsedScoreEvent]] {

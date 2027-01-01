@@ -16,7 +16,7 @@ enum ArenaLevelRecommendation: Equatable {
 }
 
 struct ArenaLevelRecommendationEngine {
-    static let levelRange = 1...7
+    static let levelRange = BWFScoreEventMetadataKey.matchLevelRange
     static let requiredMatchCount = 5
 
     /// Requires five completed matches and five usable level observations.
