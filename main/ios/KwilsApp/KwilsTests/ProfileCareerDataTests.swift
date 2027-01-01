@@ -3,6 +3,99 @@ import XCTest
 
 final class ProfileCareerDataTests: XCTestCase {
 
+    func testTrainingSummaryUsesLocalCalendarWeekAndMonthAcrossNewYear() throws {
+        var calendar = makeShanghaiCalendar()
+        calendar.firstWeekday = 2
+        calendar.minimumDaysInFirstWeek = 4
+        let now = makeDate(2027, 1, 2, 12, 0, 0, calendar: calendar)
+
+        func recording(_ date: Date, duration: TimeInterval, won: Bool) throws -> ProfileCareerSessionInput {
+            let id = UUID()
+            let analysis = try makeCompletedBO1MatchAnalysis(
+                sessionID: id, preset: .points11, discipline: .singles,
+                homePoints: won ? 11 : 8, awayPoints: won ? 8 : 11
+            )
+            return .init(id: id, title: "比赛录像", recordedAt: date, duration: duration, analysis: analysis)
+        }
+
+        let sessions = try [
+            recording(makeDate(2026, 12, 27, 23, 59, 59, calendar: calendar), duration: 900, won: false),
+            recording(makeDate(2026, 12, 28, 0, 0, 0, calendar: calendar), duration: 120, won: true),
+            recording(makeDate(2026, 12, 31, 23, 59, 59, calendar: calendar), duration: 240, won: false),
+            recording(makeDate(2027, 1, 1, 0, 0, 0, calendar: calendar), duration: 480, won: true),
+            recording(now.addingTimeInterval(1), duration: 960, won: false)
+        ]
+        let snapshot = ProfileCareerAggregator.aggregate(sessions: sessions, referenceDate: now, calendar: calendar)
+        let summary = ProfileTrainingSummary.aggregate(
+            sessions: snapshot.completedTrainingSessions, referenceDate: now, calendar: calendar
+        )
+
+        XCTAssertEqual(summary.week.matchCount, 3)
+        XCTAssertEqual(summary.week.wins, 2)
+        XCTAssertEqual(summary.week.losses, 1)
+        XCTAssertEqual(summary.week.knownDuration, 840)
+        XCTAssertEqual(summary.month.matchCount, 1)
+        XCTAssertEqual(summary.month.wins, 1)
+        XCTAssertEqual(summary.month.losses, 0)
+        XCTAssertEqual(summary.month.knownDuration, 480)
+
+        let nextWeek = ProfileTrainingSummary.aggregate(
+            sessions: snapshot.completedTrainingSessions,
+            referenceDate: makeDate(2027, 1, 4, 0, 0, 0, calendar: calendar),
+            calendar: calendar
+        )
+        XCTAssertEqual(nextWeek.week, ProfileTrainingPeriod())
+        XCTAssertEqual(nextWeek.month.matchCount, 2)
+    }
+
+    func testTrainingSummaryExcludesUnscoredRecordingsAndKeepsUnknownCompletionFields() throws {
+        let calendar = makeShanghaiCalendar()
+        let now = makeDate(2027, 1, 2, 12, 0, 0, calendar: calendar)
+        let unscored = ProfileCareerSessionInput(id: UUID(), title: "未记分", recordedAt: now, duration: 900)
+        let corrupt = ProfileCareerSessionInput(
+            id: UUID(), title: "记分无法读取", recordedAt: now, duration: 600,
+            analysisCorrupted: true, legacyScoreline: "11-8"
+        )
+        let emptySnapshot = ProfileCareerAggregator.aggregate(
+            sessions: [unscored, corrupt], referenceDate: now, calendar: calendar
+        )
+        XCTAssertEqual(
+            ProfileTrainingSummary.aggregate(sessions: [], referenceDate: now, calendar: calendar),
+            ProfileTrainingSummary()
+        )
+        XCTAssertTrue(emptySnapshot.completedTrainingSessions.isEmpty)
+
+        let id = UUID()
+        var engine = BWFScoreEngine(
+            configuration: .init(discipline: .singles, scoringPreset: .points11, gamesToWin: 1, initialServer: .home)
+        )
+        try engine.startMatch()
+        let mutation = try engine.recordPoint(for: .home, at: SessionTimelineTimestamp(seconds: 5))
+        let point = mutation.makeSessionEvent(sessionId: id, source: .scorekeeper)
+        var metadata = point.metadata
+        metadata[BWFScoreEventMetadataKey.manuallyCompleted] = "true"
+        let earlyFinish = SessionEvent(
+            sessionId: point.sessionId, eventId: point.eventId, timestamp: point.timestamp,
+            type: point.type, source: point.source, confidence: point.confidence, metadata: metadata
+        )
+        let manual = ProfileCareerSessionInput(
+            id: id, title: "提前完赛", recordedAt: now, duration: 0,
+            analysis: makeAnalysis(sessionID: id, events: [earlyFinish], scoreline: "1-0", rallyCount: nil)
+        )
+        let snapshot = ProfileCareerAggregator.aggregate(
+            sessions: [unscored, corrupt, manual], referenceDate: now, calendar: calendar
+        )
+        let summary = ProfileTrainingSummary.aggregate(
+            sessions: snapshot.completedTrainingSessions, referenceDate: now, calendar: calendar
+        )
+        XCTAssertEqual(summary.month.matchCount, 1)
+        XCTAssertEqual(summary.month.wins, 0)
+        XCTAssertEqual(summary.month.losses, 0)
+        XCTAssertEqual(summary.month.unknownResults, 1)
+        XCTAssertEqual(summary.month.knownDuration, 0)
+        XCTAssertTrue(summary.month.hasUnknownDuration)
+    }
+
     // MARK: - 1. 空状态与不可得 AI 指标诚实披露
 
     func testEmptySessionsProduceHonestEmptyStateAndBetaUnavailableMetrics() {
@@ -193,17 +286,16 @@ final class ProfileCareerDataTests: XCTestCase {
             scoreline: "11-8",
             rallyCount: nil
         )
-        let record = ProfileCareerAggregator.evaluateSession(
-            ProfileCareerSessionInput(
-                id: sessionID,
-                sessionID: sessionID,
-                title: "撤销赛点测试",
-                recordedAt: Date(timeIntervalSince1970: 1_767_000_000),
-                duration: 600,
-                analysis: analysis,
-                legacyScoreline: "11-8"
-            )
+        let input = ProfileCareerSessionInput(
+            id: sessionID,
+            sessionID: sessionID,
+            title: "撤销赛点测试",
+            recordedAt: Date(timeIntervalSince1970: 1_767_000_000),
+            duration: 600,
+            analysis: analysis,
+            legacyScoreline: "11-8"
         )
+        let record = ProfileCareerAggregator.evaluateSession(input)
 
         XCTAssertEqual(record.wins, 0)
         XCTAssertEqual(record.losses, 0)
@@ -213,6 +305,12 @@ final class ProfileCareerDataTests: XCTestCase {
         XCTAssertEqual(record.rallyCount, 18)
         XCTAssertEqual(record.outcome, .unfinished)
         XCTAssertEqual(record.scoreline, "10-8")
+        let snapshot = ProfileCareerAggregator.aggregate(sessions: [input], referenceDate: input.recordedAt)
+        let training = ProfileTrainingSummary.aggregate(
+            sessions: snapshot.completedTrainingSessions, referenceDate: input.recordedAt
+        )
+        XCTAssertEqual(training.week, ProfileTrainingPeriod())
+        XCTAssertEqual(training.month, ProfileTrainingPeriod())
     }
 
     func testUndoingAllScoredPointsReturnsToHonestUnscoredSession() throws {
@@ -479,6 +577,11 @@ final class ProfileCareerDataTests: XCTestCase {
         XCTAssertEqual(record.rallyCount, 36)
         XCTAssertEqual(record.outcome, .mixed(wins: 1, losses: 1, unfinished: 0))
         XCTAssertEqual(record.scoreline, "11-6 / 8-11")
+        let training = ProfileTrainingSummary.aggregate(sessions: [record], referenceDate: record.recordedAt)
+        XCTAssertEqual(training.week.matchCount, 2)
+        XCTAssertEqual(training.week.wins, 1)
+        XCTAssertEqual(training.week.losses, 1)
+        XCTAssertEqual(training.week.knownDuration, 2400)
     }
 
     // MARK: - 5. 跨天零点切分与 7 / 30 / 90 天及全部窗口边界守恒
@@ -828,6 +931,12 @@ final class ProfileCareerDataTests: XCTestCase {
         XCTAssertEqual(summary.totalRallies, 19)
         XCTAssertEqual(summary.totalDuration, 3900, accuracy: 0.001)
         XCTAssertEqual(summary.corruptedAnalysisCount, 1)
+        let training = ProfileTrainingSummary.aggregate(
+            sessions: snapshot.completedTrainingSessions, referenceDate: now, calendar: calendar
+        )
+        XCTAssertEqual(training.month.matchCount, 1)
+        XCTAssertEqual(training.month.wins, 1)
+        XCTAssertEqual(training.month.knownDuration, 1200)
     }
 
     // MARK: - Private Test Builders (Zero Force Unwraps)
