@@ -775,7 +775,7 @@ struct CapturePreCaptureChecklistInput: Equatable, Sendable {
     let isLandscapeCapture: Bool
     let batteryPercentage: Int?
     let isBatteryCharging: Bool
-    let availableStorageBytes: Int64
+    let availableStorageBytes: Int64?
     let thermalState: CaptureThermalState
     let hasManualCourtCalibration: Bool
     let isGuideVisible: Bool
@@ -786,7 +786,7 @@ struct CapturePreCaptureChecklistInput: Equatable, Sendable {
         isLandscapeCapture: Bool,
         batteryPercentage: Int?,
         isBatteryCharging: Bool = false,
-        availableStorageBytes: Int64,
+        availableStorageBytes: Int64?,
         thermalState: CaptureThermalState,
         hasManualCourtCalibration: Bool = false,
         isGuideVisible: Bool = true,
@@ -912,17 +912,22 @@ struct CapturePreCaptureChecklistEvaluator: Equatable, Sendable {
         )
     }
 
-    private func evaluateStorage(availableBytes: Int64) -> CaptureChecklistItem {
-        let safeBytes = max(0, availableBytes)
-        let formatted = CaptureStoragePolicy.formatStorage(safeBytes)
-        let level = storagePolicy.level(for: safeBytes, isRecording: false)
+    private func evaluateStorage(availableBytes: Int64?) -> CaptureChecklistItem {
+        let formatted = CaptureStoragePolicy.formatStorage(availableBytes)
+        let level = storagePolicy.level(for: availableBytes, isRecording: false)
         switch level {
+        case .unknown:
+            return CaptureChecklistItem(
+                kind: .storage, title: "本地存储", valueLabel: "未知",
+                detail: "无法读取可用空间，请在系统设置中确认", severity: .warning,
+                iconName: "internaldrive"
+            )
         case .healthy:
             return CaptureChecklistItem(
                 kind: .storage,
                 title: "本地存储",
                 valueLabel: "剩余 \(formatted)",
-                detail: "空间充足，适合长时间 1080p60 整场录制",
+                detail: "已通过空间检查，请根据预计可录时长安排整场录像",
                 severity: .pass,
                 iconName: "internaldrive"
             )

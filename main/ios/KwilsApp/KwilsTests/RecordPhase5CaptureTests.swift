@@ -626,6 +626,12 @@ final class RecordPhase5CaptureTests: XCTestCase {
         XCTAssertEqual(vm.state, .recording)
         _ = vm.scoreViewModel.tapScore(for: .home, fallbackElapsedSeconds: 5)
 
+        storageBox.value = nil
+        vm.checkStorageProtectionDuringRecording()
+        XCTAssertEqual(vm.state, .recording)
+        XCTAssertEqual(vm.storageLevel, .unknown)
+        XCTAssertEqual(vm.freeSpaceSummary, "可用存储未知")
+
         // Drop below 1GB warning first -> stays recording with warning pill.
         storageBox.value = 700 * 1024 * 1024
         vm.checkStorageProtectionDuringRecording()
@@ -909,13 +915,13 @@ private struct FixedCourtRegionProvider: CourtRegionProviding {
 
 private final class MutableAtomicStorage: @unchecked Sendable {
     private let lock = NSLock()
-    private var storage: Int64
+    private var storage: Int64?
 
     init(initial: Int64) {
         storage = initial
     }
 
-    var value: Int64 {
+    var value: Int64? {
         get {
             lock.lock()
             defer { lock.unlock() }

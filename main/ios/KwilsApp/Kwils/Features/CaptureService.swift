@@ -252,6 +252,30 @@ final class CameraRecorder: NSObject, ObservableObject, @unchecked Sendable {
     var onAutoStopDetected: (@MainActor (CaptureAutoStopReason) -> Void)?
 
     private let output = AVCaptureMovieFileOutput()
+    private var configuredVideoBitRate: Double?
+
+    // The current segment includes audio and container overhead once bytes are available.
+    func storageBitRate(isRecording: Bool) -> Double? {
+        if isRecording, output.isRecording,
+           let measured = CaptureStoragePolicy.measuredBitRate(
+               bytes: output.recordedFileSize, seconds: output.recordedDuration.seconds
+           ) {
+            return measured
+        }
+        return configuredVideoBitRate
+    }
+
+    private func estimatedVideoBitRateOnSessionQueue() -> Double? {
+        func bitRate(_ settings: [String: Any]?) -> Double? {
+            let compression = settings?[AVVideoCompressionPropertiesKey] as? [String: Any]
+            return (compression?[AVVideoAverageBitRateKey] as? NSNumber)?.doubleValue
+        }
+        if let connection = output.connection(with: .video),
+           let rate = bitRate(output.outputSettings(for: connection)), rate > 0 {
+            return rate
+        }
+        return bitRate(videoDataOutput.recommendedVideoSettingsForAssetWriter(writingTo: .mov) as? [String: Any])
+    }
     private let videoDataOutput = AVCaptureVideoDataOutput()
     private let sessionQueue = DispatchQueue(label: "com.kwils.camera.session", qos: .userInitiated)
     private let frameDeliveryQueue = DispatchQueue(label: "com.kwils.camera.frame-delivery", qos: .userInitiated)
@@ -1306,11 +1330,13 @@ final class CameraRecorder: NSObject, ObservableObject, @unchecked Sendable {
                     Self.logger.info("Capture format configured: \(dimensions.width)x\(dimensions.height) @ \(actualFPS)fps")
                 }
 
+                let estimatedBitRate = self.estimatedVideoBitRateOnSessionQueue()
                 let minZoom = device.minAvailableVideoZoomFactor
                 let maxZoom = min(device.maxAvailableVideoZoomFactor, 15)
                 let currentExposureLocked = device.exposureMode == .locked
                 let currentWhiteBalanceLocked = device.whiteBalanceMode == .locked
                 DispatchQueue.main.async {
+                    self.configuredVideoBitRate = estimatedBitRate
                     self.isConfiguredFlag = true
                     self.audioStatus = resolvedAudioStatus
                     self.activeVideoProfile = resolvedVideoProfile

@@ -490,6 +490,17 @@ final class PreflightServiceTests: XCTestCase {
         XCTAssertTrue(result.isSilentRecording)
     }
 
+    func testUnknownCapacityWarnsWithoutClaimingDiskIsFull() {
+        var input = snapshot()
+        input.availableStorageBytes = nil
+        let result = CapturePreflightService().evaluate(input)
+        XCTAssertTrue(result.canStart)
+        XCTAssertTrue(result.warnings.contains(.storageUnknown))
+        XCTAssertTrue(result.startBannerMessage()?.contains("未知") == true)
+        input.availableStorageBytes = 0
+        XCTAssertTrue(CapturePreflightService().evaluate(input).blockingIssues.contains(.storageLow))
+    }
+
     func testLowStorageBetween500MBAnd1000MBWarnsWithoutBlockingStart() {
         let storageBytes: Int64 = 750 * 1024 * 1024
         let result = CapturePreflightService().evaluate(snapshot(availableStorageBytes: storageBytes))
@@ -889,6 +900,37 @@ final class DeviceStateTests: XCTestCase {
 }
 
 final class CaptureResiliencePolicyTests: XCTestCase {
+    func testRecordingEstimateUsesSegmentRateAndProtectsFinalizationReserve() {
+        let policy = CaptureStoragePolicy.default
+        let reserve = policy.inRecordingCriticalBytes
+        let rate = CaptureStoragePolicy.measuredBitRate(bytes: 10_000_000, seconds: 5)
+        XCTAssertEqual(rate, 16_000_000)
+        XCTAssertNil(CaptureStoragePolicy.measuredBitRate(bytes: 0, seconds: 5))
+        XCTAssertNil(CaptureStoragePolicy.measuredBitRate(bytes: 500, seconds: .nan))
+        XCTAssertEqual(policy.remainingSeconds(availableBytes: reserve, bitsPerSecond: rate), 0)
+        XCTAssertEqual(policy.remainingSeconds(availableBytes: reserve + 119_999_999, bitsPerSecond: rate), 59)
+        XCTAssertEqual(policy.remainingSeconds(availableBytes: reserve + 120_000_000, bitsPerSecond: rate), 60)
+        XCTAssertEqual(policy.remainingSeconds(availableBytes: reserve + 120_000_000, bitsPerSecond: 32_000_000), 30)
+        XCTAssertNil(policy.remainingSeconds(availableBytes: reserve, bitsPerSecond: 0))
+        XCTAssertNil(policy.remainingSeconds(availableBytes: reserve, bitsPerSecond: .infinity))
+        XCTAssertNil(policy.remainingSeconds(availableBytes: reserve, bitsPerSecond: nil))
+    }
+
+    func testMissingStorageSampleDoesNotStopOrHideRealCriticalSample() {
+        let policy = CaptureStoragePolicy.default
+        let unknown = policy.evaluateInRecording(availableBytes: nil, previousLevel: .healthy)
+        XCTAssertEqual(unknown.level, .unknown)
+        XCTAssertEqual(unknown.action, .none)
+        XCTAssertNil(policy.remainingSeconds(availableBytes: nil, bitsPerSecond: 8_000_000))
+        XCTAssertEqual(policy.summary(availableBytes: nil, bitsPerSecond: nil, isRecording: true), "可用存储未知")
+        let threshold = policy.inRecordingCriticalBytes
+        XCTAssertEqual(policy.level(for: threshold, isRecording: true), .warning)
+        let critical = policy.evaluateInRecording(availableBytes: threshold - 1, previousLevel: unknown.level)
+        guard case .safeStop = critical.action else { return XCTFail("Expected safe stop") }
+        XCTAssertEqual(policy.level(for: policy.preflightBlockBytes - 1, isRecording: false), .critical)
+        XCTAssertEqual(policy.level(for: policy.preflightBlockBytes, isRecording: false), .warning)
+    }
+
     func testStoragePolicyThresholdsAndTransitionsAvoidRepeatedBanners() {
         let policy = CaptureStoragePolicy.default
         let mb: Int64 = 1024 * 1024
