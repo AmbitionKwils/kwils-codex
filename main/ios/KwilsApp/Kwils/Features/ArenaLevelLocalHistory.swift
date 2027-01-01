@@ -35,18 +35,9 @@ struct ArenaLevelLocalHistoryLoader: Sendable {
                 }
                 // Bridge recordings and multi-camera assets can share the same analysis file.
                 guard seenSessionIDs.insert(analysis.sessionId).inserted else { continue }
-                let record = ProfileCareerAggregator.evaluateSession(
-                    ProfileCareerSessionInput(
-                        id: candidate.id,
-                        sessionID: analysis.sessionId,
-                        title: candidate.title,
-                        recordedAt: candidate.recordedAt,
-                        duration: candidate.duration,
-                        analysis: analysis
-                    )
+                history.completedMatchLevels.append(
+                    contentsOf: ProfileCareerAggregator.completedMatchLevels(from: analysis.events)
                 )
-                // Local score events establish completion. They carry no per-match player level.
-                history.completedMatchLevels.append(contentsOf: repeatElement(nil, count: record.wins + record.losses))
             case .missing:
                 break
             case .failed:

@@ -461,6 +461,9 @@ struct BWFScoreSnapshot: Codable, Hashable, Sendable {
 
 /// `SessionEvent(type: .scoreChanged)` 的结构化 metadata 键名约定。
 enum BWFScoreEventMetadataKey {
+    static let matchLevel = "match_level"
+    static let manuallyCompleted = "manually_completed"
+    static let matchLevelRange = 1...7
     static let ruleVersion = "rule_version"
     static let ruleVersionValue = "bwf-score-v1"
     static let action = "action"
@@ -1038,6 +1041,8 @@ struct BWFParsedScoreEvent: Codable, Hashable, Sendable {
     let server: MatchPlayerID?
     let receiver: MatchPlayerID?
     let matchPhase: String
+    let matchLevel: Int?
+    let manuallyCompleted: Bool?
     let isDeuce: Bool
     let isGamePoint: Bool
     let isMatchPoint: Bool
@@ -1126,6 +1131,10 @@ enum BWFScoreTimelineProjector {
             server: server,
             receiver: receiver,
             matchPhase: event.metadata[BWFScoreEventMetadataKey.matchPhase] ?? "in_progress",
+            matchLevel: event.metadata[BWFScoreEventMetadataKey.matchLevel].flatMap(Int.init).flatMap {
+                BWFScoreEventMetadataKey.matchLevelRange.contains($0) ? $0 : nil
+            },
+            manuallyCompleted: event.metadata[BWFScoreEventMetadataKey.manuallyCompleted].flatMap(Bool.init),
             isDeuce: event.metadata[BWFScoreEventMetadataKey.isDeuce] == "true",
             isGamePoint: event.metadata[BWFScoreEventMetadataKey.isGamePoint] == "true",
             isMatchPoint: event.metadata[BWFScoreEventMetadataKey.isMatchPoint] == "true",
