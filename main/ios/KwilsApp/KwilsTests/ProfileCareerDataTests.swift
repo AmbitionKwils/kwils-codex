@@ -38,14 +38,34 @@ final class ProfileCareerDataTests: XCTestCase {
         XCTAssertEqual(summary.month.wins, 1)
         XCTAssertEqual(summary.month.losses, 0)
         XCTAssertEqual(summary.month.knownDuration, 480)
+        XCTAssertEqual(
+            TodayTrainingSummaryState(
+                sessions: snapshot.completedTrainingSessions, referenceDate: now, calendar: calendar
+            ),
+            .completed(summary.week)
+        )
 
+        let nextWeekStart = makeDate(2027, 1, 4, 0, 0, 0, calendar: calendar)
         let nextWeek = ProfileTrainingSummary.aggregate(
             sessions: snapshot.completedTrainingSessions,
-            referenceDate: makeDate(2027, 1, 4, 0, 0, 0, calendar: calendar),
+            referenceDate: nextWeekStart,
             calendar: calendar
         )
         XCTAssertEqual(nextWeek.week, ProfileTrainingPeriod())
         XCTAssertEqual(nextWeek.month.matchCount, 2)
+        XCTAssertEqual(
+            TodayTrainingSummaryState(
+                sessions: snapshot.completedTrainingSessions, referenceDate: nextWeekStart, calendar: calendar
+            ),
+            .empty
+        )
+    }
+
+    func testTodayTrainingSummaryDistinguishesLoadingFromNoLocalMatches() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+
+        XCTAssertEqual(TodayTrainingSummaryState(sessions: nil, referenceDate: now), .loading)
+        XCTAssertEqual(TodayTrainingSummaryState(sessions: [], referenceDate: now), .empty)
     }
 
     func testTrainingSummaryExcludesUnscoredRecordingsAndKeepsUnknownCompletionFields() throws {
@@ -94,6 +114,20 @@ final class ProfileCareerDataTests: XCTestCase {
         XCTAssertEqual(summary.month.unknownResults, 1)
         XCTAssertEqual(summary.month.knownDuration, 0)
         XCTAssertTrue(summary.month.hasUnknownDuration)
+        XCTAssertEqual(
+            TodayTrainingSummaryState(
+                sessions: emptySnapshot.completedTrainingSessions, referenceDate: now, calendar: calendar
+            ),
+            .empty
+        )
+        guard case .completed(let week) = TodayTrainingSummaryState(
+            sessions: snapshot.completedTrainingSessions, referenceDate: now, calendar: calendar
+        ) else {
+            return XCTFail("已完赛但资料不完整的记录仍应出现在本周汇总")
+        }
+        XCTAssertEqual(week.matchCount, 1)
+        XCTAssertEqual(week.durationText, "录像时长未知")
+        XCTAssertEqual(week.resultText, "胜负未知")
     }
 
     // MARK: - 1. 空状态与不可得 AI 指标诚实披露
