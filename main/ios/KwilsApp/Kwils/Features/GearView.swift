@@ -1,5 +1,190 @@
 import SwiftUI
 
+/// Personal equipment inventory embedded in the Community equipment category.
+struct GearView: View {
+    @State private var entries: [GearInventoryEntry] = []
+    @State private var editor: EditorSelection?
+
+    private let inventory = GearInventoryStore()
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("我的装备")
+                    .font(.headline)
+                    .foregroundStyle(Brand.textPrimary)
+                    .accessibilityAddTraits(.isHeader)
+
+                Text(entries.isEmpty ? "还没有装备。添加球拍、球鞋或球线，清单仅保存在此设备。" : "清单仅保存在此设备。")
+                    .font(.subheadline)
+                    .foregroundStyle(Brand.textSecondary)
+
+                Button {
+                    editor = EditorSelection(entry: GearInventoryEntry(), isNew: true)
+                } label: {
+                    Label("添加装备", systemImage: "plus")
+                        .font(.subheadline.weight(.semibold))
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        .frame(minHeight: 44)
+                        .foregroundStyle(Brand.onAccent)
+                        .background(Brand.accent, in: Capsule())
+                }
+                .buttonStyle(.plain)
+
+                ForEach(entries) { entry in
+                    Divider()
+                    Button {
+                        editor = EditorSelection(entry: entry, isNew: false)
+                    } label: {
+                        entryRow(entry)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("编辑或删除这项装备")
+                }
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Brand.surface, in: RoundedRectangle(cornerRadius: Radius.lg))
+
+            Label("装备指南即将开放", systemImage: "book.closed")
+                .font(.subheadline)
+                .foregroundStyle(Brand.textSecondary)
+                .accessibilityAddTraits(.isHeader)
+        }
+        .onAppear { entries = inventory.load() }
+        .sheet(item: $editor) { selection in
+            GearInventoryEditor(
+                entry: selection.entry,
+                isNew: selection.isNew,
+                save: { entry in
+                    if selection.isNew {
+                        entries = try inventory.add(entry)
+                    } else {
+                        entries = try inventory.update(entry)
+                    }
+                },
+                delete: { entries = try inventory.delete(id: selection.entry.id) }
+            )
+        }
+    }
+
+    private func entryRow(_ entry: GearInventoryEntry) -> some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 5) {
+                Text(entry.name)
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(Brand.textPrimary)
+                Label {
+                    Text("\(entry.category.title) · \(entry.isInUse ? "启用中" : "未启用")")
+                } icon: {
+                    Image(systemName: entry.isInUse ? "checkmark.circle.fill" : "circle")
+                }
+                .font(.caption)
+                .foregroundStyle(Brand.textSecondary)
+                if !entry.notes.isEmpty {
+                    Text(entry.notes)
+                        .font(.subheadline)
+                        .foregroundStyle(Brand.textSecondary)
+                        .lineLimit(2)
+                }
+            }
+            .multilineTextAlignment(.leading)
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.right")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(Brand.textTertiary)
+                .accessibilityHidden(true)
+        }
+        .frame(minHeight: 44)
+        .contentShape(Rectangle())
+    }
+
+    private struct EditorSelection: Identifiable {
+        let entry: GearInventoryEntry
+        let isNew: Bool
+        var id: UUID { entry.id }
+    }
+}
+
+private struct GearInventoryEditor: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var entry: GearInventoryEntry
+    let isNew: Bool
+    let save: (GearInventoryEntry) throws -> Void
+    let delete: () throws -> Void
+
+    @State private var confirmDeletion = false
+    @State private var showSaveError = false
+
+    init(
+        entry: GearInventoryEntry,
+        isNew: Bool,
+        save: @escaping (GearInventoryEntry) throws -> Void,
+        delete: @escaping () throws -> Void
+    ) {
+        _entry = State(initialValue: entry)
+        self.isNew = isNew
+        self.save = save
+        self.delete = delete
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("装备名称", text: $entry.name)
+                    Picker("分类", selection: $entry.category) {
+                        ForEach(GearCategory.allCases) { category in
+                            Text(category.title).tag(category)
+                        }
+                    }
+                    TextField("备注（选填）", text: $entry.notes, axis: .vertical)
+                        .lineLimit(2...5)
+                    Toggle("启用中", isOn: $entry.isInUse)
+                } footer: {
+                    Text("球线可归入「其他」。")
+                }
+
+                if !isNew {
+                    Button("删除装备", role: .destructive) {
+                        confirmDeletion = true
+                    }
+                }
+            }
+            .tint(Brand.textPrimary)
+            .navigationTitle(isNew ? "添加装备" : "编辑装备")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("取消") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("保存") { finish { try save(entry) } }
+                        .disabled(entry.trimmedName.isEmpty)
+                }
+            }
+            .confirmationDialog("删除这项装备？", isPresented: $confirmDeletion, titleVisibility: .visible) {
+                Button("删除装备", role: .destructive) { finish(delete) }
+            }
+            .alert("无法更新清单", isPresented: $showSaveError) {
+                Button("好", role: .cancel) {}
+            } message: {
+                Text("请重新打开装备清单后再试。")
+            }
+        }
+    }
+
+    private func finish(_ change: () throws -> Void) {
+        do {
+            try change()
+            dismiss()
+        } catch {
+            showSaveError = true
+        }
+    }
+}
+
 // 资讯 — multi-sport content, embedded as the "资讯" segment inside 发现 (CommunityView).
 // Real data comes from the backend news source (currently badminton); other sports
 // are honestly marked "即将开放". No outer ScrollView — the parent feed scrolls.
