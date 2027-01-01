@@ -1,3 +1,4 @@
+import AVFoundation
 import AVKit
 import Combine
 
@@ -45,6 +46,8 @@ final class ReplayPictureInPicture: NSObject, ObservableObject, AVPictureInPictu
     private weak var layer: AVPlayerLayer?
     private var controller: AVPictureInPictureController?
     private var observations: [NSKeyValueObservation] = []
+    private var itemObservation: NSKeyValueObservation?
+    private weak var observedItem: AVPlayerItem?
     private var previousAudio: (AVAudioSession.Category, AVAudioSession.Mode, AVAudioSession.CategoryOptions)?
     private var visible = false
 
@@ -57,6 +60,9 @@ final class ReplayPictureInPicture: NSObject, ObservableObject, AVPictureInPictu
 
     func attach(_ layer: AVPlayerLayer) {
         guard self.layer !== layer else { return }
+        if controller != nil {
+            disconnect()
+        }
         self.layer = layer
         if visible { connect() }
     }
@@ -81,7 +87,7 @@ final class ReplayPictureInPicture: NSObject, ObservableObject, AVPictureInPictu
             }
         ]
         if let player = layer.player {
-            observations.append(player.observe(\.currentItem?.status, options: [.initial, .new]) { [weak self] _, _ in
+            observations.append(player.observe(\.currentItem, options: [.initial, .new]) { [weak self] _, _ in
                 Task { @MainActor in self?.refresh() }
             })
         }
@@ -89,6 +95,13 @@ final class ReplayPictureInPicture: NSObject, ObservableObject, AVPictureInPictu
 
     private func refresh() {
         guard visible else { return }
+        let item = layer?.player?.currentItem
+        if observedItem !== item {
+            observedItem = item
+            itemObservation = item?.observe(\.status, options: [.new]) { [weak self] _, _ in
+                Task { @MainActor in self?.refresh() }
+            }
+        }
         ready = layer?.isReadyForDisplay == true
         possible = controller?.isPictureInPicturePossible == true
     }
@@ -136,7 +149,13 @@ final class ReplayPictureInPicture: NSObject, ObservableObject, AVPictureInPictu
 
     func disappear() {
         visible = false
+        disconnect()
+    }
+
+    private func disconnect() {
         observations.removeAll()
+        itemObservation = nil
+        observedItem = nil
         controller?.delegate = nil
         controller?.stopPictureInPicture()
         controller = nil

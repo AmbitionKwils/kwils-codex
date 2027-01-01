@@ -270,7 +270,9 @@ private struct PlayerSurface: UIViewRepresentable {
         if let layer = v.playerLayer {
             layer.player = player
             layer.videoGravity = .resizeAspect
-            pip.attach(layer)
+            Task { @MainActor [weak layer] in
+                if let layer { pip.attach(layer) }
+            }
         }
         v.backgroundColor = .black
         return v
