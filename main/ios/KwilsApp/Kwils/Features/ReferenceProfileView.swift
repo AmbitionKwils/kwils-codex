@@ -448,11 +448,11 @@ struct ReferenceProfileView: View {
                 identityCard
                 socialStats
                 statusStrip
+                sportsCenterCard
                 ProfileTrainingSummaryCard(
                     sessions: careerSnapshot.completedTrainingSessions,
                     isLoading: isCareerLoading
                 )
-                sportsCenterCard
                 membershipCard
                 cloudCard
                 assetsCard
