@@ -158,19 +158,15 @@ final class KwilsPlayerModel {
         guard !Task.isCancelled else { return }
         switch outcome {
         case .loaded(let analysis, _):
-            let timeline = ReplayScoreTimelineBuilder.build(from: analysis)
-            if asset.sessionID == nil || asset.sessionID == analysis.sessionId {
-                hitCandidates = ReplayHitTimelineBuilder.candidates(sessionID: analysis.sessionId, events: analysis.events)
-                refreshHits()
-                let scores = analysis.events.allSatisfy { $0.sessionId == analysis.sessionId }
-                    ? timeline
-                    : ReplayScoreTimelineBuilder.build(from: analysis.events.filter { $0.sessionId == analysis.sessionId })
-                momentumGames = ReplayMomentumGame.project(scores)
-            }
-            let statistics = ReplayRallyStatistics.summarize(sessionID: analysis.sessionId, events: analysis.events)
+            let events = analysis.replayEvents(for: asset.sessionID)
+            let timeline = ReplayScoreTimelineBuilder.build(from: events)
+            hitCandidates = ReplayHitTimelineBuilder.candidates(sessionID: analysis.sessionId, events: events)
+            refreshHits()
+            momentumGames = ReplayMomentumGame.project(timeline)
+            let statistics = ReplayRallyStatistics.summarize(sessionID: analysis.sessionId, events: events)
             scoreTimelineState = .loaded(timeline)
             rallyListState = .loaded(
-                ReplayRallyListBuilder.build(from: timeline, events: analysis.events, statistics: statistics)
+                ReplayRallyListBuilder.build(from: timeline, events: events, statistics: statistics)
             )
             rallyStatisticsState = .loaded(statistics)
         case .missing:
@@ -186,29 +182,22 @@ final class KwilsPlayerModel {
     }
 
     func jumpToHit(_ hit: ReplayHitTimelineItem) {
-        let target = hit.playbackSeekSeconds
+        jumpToTimelineTime(hit.playbackSeekSeconds)
+    }
+
+    func jumpToRally(_ rally: ReplayRallyItem) {
+        jumpToTimelineTime(rally.playbackSeekSeconds)
+    }
+
+    func jumpToScoreEvent(_ item: ReplayScoreEventItem) {
+        jumpToTimelineTime(item.timestampSeconds)
+    }
+
+    private func jumpToTimelineTime(_ target: TimeInterval) {
         if let a = loopA, let b = loopB, target < a || target >= b { clearLoop() }
         pendingInitialSeekTime = nil
         seek(to: target)
         if hasPlayableSource, !isPlaying { togglePlay() }
-    }
-
-    func jumpToRally(_ rally: ReplayRallyItem) {
-        seek(to: rally.playbackSeekSeconds)
-        if hasPlayableSource, !isPlaying {
-            togglePlay()
-        }
-    }
-
-    func jumpToScoreEvent(_ item: ReplayScoreEventItem) {
-        if let a = loopA, let b = loopB, item.timestampSeconds < a || item.timestampSeconds >= b {
-            clearLoop()
-        }
-        pendingInitialSeekTime = nil
-        seek(to: item.timestampSeconds)
-        if hasPlayableSource, !isPlaying {
-            togglePlay()
-        }
     }
 
     func jumpToScoringRun(_ run: ReplayScoringRun) {

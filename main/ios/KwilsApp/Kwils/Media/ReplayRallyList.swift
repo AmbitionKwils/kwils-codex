@@ -51,6 +51,7 @@ enum ReplayRallyFilter: String, CaseIterable, Identifiable, Hashable, Sendable {
 enum ReplayRallyDurationSource: String, Codable, Hashable, Sendable {
     /// 来自 `rally_started` / `rally_ended` 事件对齐后的精确回合区间。
     case rallyWindow = "rally_window"
+    case candidateWindow = "candidate_window"
     /// 来自同局相邻记分/开局事件时间差（包含少量球间捡球间隔）。
     case scoreInterval = "score_interval"
     /// 无起点锚点（例如未标记开球时刻的首分或跨局/跨场首分）或零时长，不臆造时长。
@@ -60,8 +61,10 @@ enum ReplayRallyDurationSource: String, Codable, Hashable, Sendable {
         switch self {
         case .rallyWindow:
             return nil
+        case .candidateWindow:
+            return "AI 推断 · 测试版"
         case .scoreInterval:
-            return "记分间隔"
+            return "记分间隔估算"
         case .unavailable:
             return nil
         }
@@ -168,6 +171,15 @@ struct ReplayRallyItem: Identifiable, Hashable, Sendable {
         ReplayScoreTimelineBuilder.formatTimestamp(playbackSeekSeconds)
     }
 
+    var seekLabel: String {
+        switch durationSource {
+        case .rallyWindow: return "回合起点"
+        case .candidateWindow: return "推断起点"
+        case .scoreInterval: return "间隔起点"
+        case .unavailable: return "起点未知，跳至记分"
+        }
+    }
+
     var scoreText: String {
         "\(scoreAfter.home) - \(scoreAfter.away)"
     }
@@ -196,7 +208,7 @@ struct ReplayRallyItem: Identifiable, Hashable, Sendable {
 
     var durationText: String {
         guard let durationSeconds, durationSeconds.isFinite, durationSeconds > 0 else {
-            return "时长待定"
+            return "起点未知 · 时长未知"
         }
         let formatted = ReplayRallyFilterEngine.formatDurationSeconds(durationSeconds)
         if let suffix = durationSource.detailSuffix {
@@ -220,7 +232,7 @@ struct ReplayRallyItem: Identifiable, Hashable, Sendable {
     var accessibilityLabelText: String {
         var parts: [String] = [
             "第 \(gameNumber) 局第 \(rallyNumberInGame) 回合",
-            "起点 \(seekTimestampText)",
+            "\(seekLabel) \(seekTimestampText)",
             "比分 \(scoreAfter.home) 比 \(scoreAfter.away)",
             scoringSideBadgeText,
             durationText,
@@ -547,12 +559,19 @@ enum ReplayRallyFilterEngine {
 
 // MARK: - Rally List Builder (Consumes ReplayScoreTimeline + Optional Rally Windows)
 
+extension SessionAnalysis {
+    func replayEvents(for assetSessionID: UUID? = nil) -> [SessionEvent] {
+        guard assetSessionID == nil || assetSessionID == sessionId else { return [] }
+        return events.filter { $0.sessionId == sessionId && $0.timestamp >= .zero }
+    }
+}
+
 enum ReplayRallyListBuilder {
     static func build(
         from analysis: SessionAnalysis,
         thresholdPolicy: ReplayLongRallyThresholdPolicy = .standard
     ) -> ReplayRallyList {
-        build(from: analysis.events, thresholdPolicy: thresholdPolicy)
+        build(from: analysis.replayEvents(), thresholdPolicy: thresholdPolicy)
     }
 
     static func build(
@@ -573,6 +592,10 @@ enum ReplayRallyListBuilder {
             return .empty
         }
 
+        // Event fusion emits system events with candidate metadata on both boundaries.
+        let candidates = events.filter { $0.metadata["candidate"] == "true" }
+        let candidateStarts = Set(candidates.filter { $0.type == .rallyStarted }.map(\.id))
+        let candidateEnds = Set(candidates.filter { $0.type == .rallyEnded }.map(\.timestamp))
         let alignedRalliesByScoreEventID: [UUID: BWFScoredRally]
         if events.contains(where: { $0.type == .rallyStarted || $0.type == .rallyEnded }) {
             let aligned = BWFScoreTimelineProjector.alignRalliesWithScores(in: events)
@@ -637,12 +660,13 @@ enum ReplayRallyListBuilder {
             let resolvedDuration: TimeInterval?
             let resolvedSource: ReplayRallyDurationSource
 
-            if let aligned, aligned.endTime.microseconds > aligned.startTime.microseconds {
+            if let aligned, aligned.startTime >= .zero, aligned.endTime > aligned.startTime {
                 let deltaMicros = aligned.endTime.microseconds - aligned.startTime.microseconds
                 resolvedStart = aligned.startTime
                 resolvedEnd = aligned.endTime
                 resolvedDuration = TimeInterval(deltaMicros) / 1_000_000
-                resolvedSource = .rallyWindow
+                let inferred = candidateStarts.contains(aligned.id) || candidateEnds.contains(aligned.endTime)
+                resolvedSource = inferred ? .candidateWindow : .rallyWindow
             } else if let anchor = previousAnchorTime, item.timestamp.microseconds > anchor.microseconds {
                 let deltaMicros = item.timestamp.microseconds - anchor.microseconds
                 resolvedStart = anchor
@@ -1105,6 +1129,9 @@ struct ReplayRallyListSectionView: View {
                     Text(rally.seekTimestampText)
                         .font(.caption.monospacedDigit().weight(.heavy))
                         .foregroundStyle(isActive ? Brand.sport : Brand.textPrimary)
+                    Text(rally.durationSource == .unavailable ? "记分时刻" : rally.seekLabel)
+                        .font(.caption2)
+                        .foregroundStyle(Brand.textSecondary)
                     Text("第 \(rally.gameNumber) 局 · #\(rally.rallyNumberInGame)")
                         .font(.caption2.monospacedDigit().weight(.semibold))
                         .foregroundStyle(Brand.textTertiary)
@@ -1155,7 +1182,7 @@ struct ReplayRallyListSectionView: View {
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(rally.accessibilityLabelText)
-        .accessibilityHint("双击跳转到该回合播放")
+        .accessibilityHint("双击从所示时间播放")
         .accessibilityIdentifier("kwils.replay.rally-item.\(rally.id.uuidString.lowercased())")
     }
 
